@@ -16,15 +16,20 @@ Real-time Python analytics and decision-support dashboard for **Cold-Storage & M
 - **Regex & Pandas Data Cleaning (`src/data_cleaning.py`)**: Validates `room_id` and ISO `timestamp` formats using Python `re`, removes duplicate logs, filters extreme physical sensor spikes (e.g. `99.9 °C`), and repairs short missing gaps.
 - **Data Health Box**: Displays raw rows loaded, clean rows retained, Regex rejections, duplicates removed, spikes filtered, repaired NaNs, and live vs. offline API status.
 - **NumPy Risk Scoring & "What-If" Holdover Simulator (`src/analytics.py`)**: Computes per-unit Spoilage Risk Scores (`0–100`) and simulates power-outage thermal holdover using Newton's Law of Cooling across adjustable insulation multipliers, battery/PCM backup hours, door-opening rates, and ambient temperatures.
-- **Matplotlib Engineering Charts (`src/plotting.py`)**: Thread-safe subplots with safe threshold bands, moving averages, excursion markers, spoilage risk rankings, and holdover curves.
+- **Matplotlib Engineering Charts (`src/plotting.py`)**: Thread-safe subplots with safe threshold bands, moving averages, excursion markers, spoilage risk rankings, and holdover curves—adapting automatically to Light & Dark mode.
+- **Light & Dark Mode (`☀️ / 🌙`) + Simple User Guide**: One-click theme toggle button with Sun/Moon icon (`assets/theme.css`) and an in-app **❓ User Guide** popup backed by `USER_GUIDE.md` (plus `USER_GUIDE.ipynb` Jupyter Notebook edition).
 - **Custom CSV Upload & Report Export (`src/reporting.py`)**: Upload any test CSV file live and export cleaned `.csv` logs or a `.txt` engineering summary report.
 
 ## Project Structure
 ```text
 ColdChain-Integrity-Monitor/
-├── app.py                   # Plotly Dash dashboard & callbacks
+├── app.py                   # Plotly Dash dashboard, theme toggle, Help modal & callbacks
+├── USER_GUIDE.md            # Simple-English user manual (powers in-app User Guide popup)
+├── USER_GUIDE.ipynb         # Editable Jupyter Notebook Markdown edition of the User Guide
 ├── requirements.txt         # Python dependencies
 ├── Dockerfile               # Hugging Face Spaces Docker deployment (port 7860)
+├── assets/
+│   └── theme.css            # Light & Dark mode styling (offline-ready)
 ├── data/
 │   └── cooling_logs.csv     # 400+ row messy multi-room cold-chain dataset
 ├── src/

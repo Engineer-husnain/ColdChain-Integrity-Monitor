@@ -17,6 +17,17 @@ from src.reporting import build_clean_csv_string, build_text_report
 from src.weather_client import PAKISTANI_CITIES, fetch_city_weather
 
 DEFAULT_CSV_PATH = Path(__file__).resolve().parent / "data" / "cooling_logs.csv"
+USER_GUIDE_PATH = Path(__file__).resolve().parent / "USER_GUIDE.md"
+
+
+def _read_user_guide_markdown() -> str:
+    """Load the simple-English user manual from USER_GUIDE.md."""
+    try:
+        if USER_GUIDE_PATH.exists():
+            return USER_GUIDE_PATH.read_text(encoding="utf-8")
+    except OSError:
+        pass
+    return "User guide file (`USER_GUIDE.md`) not found."
 
 app = Dash(
     __name__,
@@ -49,15 +60,30 @@ def _kpi_card(title: str, value_id: str, sub_id: str, accent: str = "primary") -
                 html.Div(id=sub_id, className="small text-secondary"),
             ]
         ),
-        className="shadow-sm h-100 border-0",
+        className="shadow-sm h-100 cc-card",
     )
 
 
 app.layout = dbc.Container(
     [
         dcc.Store(id="raw-csv-store", data=None),
+        dcc.Store(id="theme-store", data="light", storage_type="local"),
+        html.Div(id="theme-sync-sink", style={"display": "none"}),
         dcc.Download(id="download-clean-csv"),
         dcc.Download(id="download-summary-txt"),
+        dbc.Modal(
+            [
+                dbc.ModalHeader(dbc.ModalTitle("📘 ColdChain Monitor — Simple User Guide")),
+                dbc.ModalBody(dcc.Markdown(id="user-guide-markdown", children=_read_user_guide_markdown())),
+                dbc.ModalFooter(
+                    dbc.Button("Close", id="btn-close-guide", color="primary", size="sm")
+                ),
+            ],
+            id="user-guide-modal",
+            size="xl",
+            scrollable=True,
+            is_open=False,
+        ),
         # Header
         dbc.Row(
             dbc.Col(
@@ -76,14 +102,37 @@ app.layout = dbc.Container(
                                             className="text-light opacity-75 small",
                                         ),
                                     ],
-                                    md=8,
+                                    md=7,
                                 ),
                                 dbc.Col(
                                     html.Div(
-                                        id="header-weather-badge",
-                                        className="text-md-end mt-2 mt-md-0",
+                                        [
+                                            html.Div(
+                                                [
+                                                    dbc.Button(
+                                                        "☀️ / 🌙 Dark",
+                                                        id="btn-theme-toggle",
+                                                        color="light",
+                                                        size="sm",
+                                                        className="me-2 fw-semibold",
+                                                        title="Switch between Light Mode (Sun) and Dark Mode (Moon)",
+                                                    ),
+                                                    dbc.Button(
+                                                        "❓ User Guide",
+                                                        id="btn-open-guide",
+                                                        color="light",
+                                                        outline=True,
+                                                        size="sm",
+                                                        className="fw-semibold",
+                                                    ),
+                                                ],
+                                                className="d-inline-flex align-items-center me-md-2 mb-2 mb-md-0",
+                                            ),
+                                            html.Div(id="header-weather-badge", className="d-inline-block"),
+                                        ],
+                                        className="d-flex flex-wrap justify-content-md-end align-items-center mt-2 mt-md-0",
                                     ),
-                                    md=4,
+                                    md=5,
                                 ),
                             ],
                             align="center",
@@ -101,10 +150,10 @@ app.layout = dbc.Container(
                 dbc.Col(
                     dbc.Card(
                         [
-                            dbc.CardHeader("🩺 Data Health Box (Regex + Pandas + API Status)", className="fw-bold bg-white"),
+                            dbc.CardHeader("🩺 Data Health Box (Regex + Pandas + API Status)", className="fw-bold cc-card-header"),
                             dbc.CardBody(id="data-health-body"),
                         ],
-                        className="shadow-sm border-0 h-100",
+                        className="shadow-sm h-100 cc-card",
                     ),
                     lg=7,
                     className="mb-3",
@@ -112,7 +161,7 @@ app.layout = dbc.Container(
                 dbc.Col(
                     dbc.Card(
                         [
-                            dbc.CardHeader("📂 Custom CSV Test Upload & Report Export", className="fw-bold bg-white"),
+                            dbc.CardHeader("📂 Custom CSV Test Upload & Report Export", className="fw-bold cc-card-header"),
                             dbc.CardBody(
                                 [
                                     dcc.Upload(
@@ -123,18 +172,7 @@ app.layout = dbc.Container(
                                                 html.B("Click to Browse", className="text-primary"),
                                             ]
                                         ),
-                                        style={
-                                            "width": "100%",
-                                            "height": "58px",
-                                            "lineHeight": "56px",
-                                            "borderWidth": "2px",
-                                            "borderStyle": "dashed",
-                                            "borderRadius": "8px",
-                                            "borderColor": "#adb5bd",
-                                            "textAlign": "center",
-                                            "cursor": "pointer",
-                                            "backgroundColor": "#f8f9fa",
-                                        },
+                                        className="cc-upload-box",
                                         multiple=False,
                                     ),
                                     html.Div(id="upload-feedback", className="small mt-2"),
@@ -179,7 +217,7 @@ app.layout = dbc.Container(
                                 ]
                             ),
                         ],
-                        className="shadow-sm border-0 h-100",
+                        className="shadow-sm h-100 cc-card",
                     ),
                     lg=5,
                     className="mb-3",
@@ -204,7 +242,7 @@ app.layout = dbc.Container(
                         # Profile, Thresholds & Weather Card
                         dbc.Card(
                             [
-                                dbc.CardHeader("⚙️ Cold-Storage Profile & Live Weather", className="fw-bold bg-white"),
+                                dbc.CardHeader("⚙️ Cold-Storage Profile & Live Weather", className="fw-bold cc-card-header"),
                                 dbc.CardBody(
                                     [
                                         dbc.Label("Storage Preset", className="fw-semibold small"),
@@ -261,12 +299,12 @@ app.layout = dbc.Container(
                                     ]
                                 ),
                             ],
-                            className="shadow-sm border-0 mb-3",
+                            className="shadow-sm mb-3 cc-card",
                         ),
                         # Must-Have Control (b): "What-If" Holdover Decision Calculator
                         dbc.Card(
                             [
-                                dbc.CardHeader("🧮 What-If Thermal Holdover Calculator", className="fw-bold bg-white"),
+                                dbc.CardHeader("🧮 What-If Thermal Holdover Calculator", className="fw-bold cc-card-header"),
                                 dbc.CardBody(
                                     [
                                         dbc.Switch(
@@ -333,7 +371,7 @@ app.layout = dbc.Container(
                                     ]
                                 ),
                             ],
-                            className="shadow-sm border-0 mb-3",
+                            className="shadow-sm mb-3 cc-card",
                         ),
                     ],
                     lg=4,
@@ -343,31 +381,31 @@ app.layout = dbc.Container(
                     [
                         dbc.Card(
                             [
-                                dbc.CardHeader("📈 Telemetry Timeline & Threshold Excursions (Matplotlib)", className="fw-bold bg-white"),
+                                dbc.CardHeader("📈 Telemetry Timeline & Threshold Excursions (Matplotlib)", className="fw-bold cc-card-header"),
                                 dbc.CardBody(html.Img(id="chart-telemetry", style={"width": "100%", "height": "auto"})),
                             ],
-                            className="shadow-sm border-0 mb-3",
+                            className="shadow-sm mb-3 cc-card",
                         ),
                         dbc.Card(
                             [
-                                dbc.CardHeader("📊 Spoilage Risk Breakdown & Ambient Forecast (Matplotlib)", className="fw-bold bg-white"),
+                                dbc.CardHeader("📊 Spoilage Risk Breakdown & Ambient Forecast (Matplotlib)", className="fw-bold cc-card-header"),
                                 dbc.CardBody(html.Img(id="chart-risk-ambient", style={"width": "100%", "height": "auto"})),
                             ],
-                            className="shadow-sm border-0 mb-3",
+                            className="shadow-sm mb-3 cc-card",
                         ),
                         dbc.Card(
                             [
-                                dbc.CardHeader("🔋 What-If Thermal Holdover Projection (Matplotlib)", className="fw-bold bg-white"),
+                                dbc.CardHeader("🔋 What-If Thermal Holdover Projection (Matplotlib)", className="fw-bold cc-card-header"),
                                 dbc.CardBody(html.Img(id="chart-holdover", style={"width": "100%", "height": "auto"})),
                             ],
-                            className="shadow-sm border-0 mb-3",
+                            className="shadow-sm mb-3 cc-card",
                         ),
                         dbc.Card(
                             [
-                                dbc.CardHeader("🏥 Storage Unit Risk Summary Table", className="fw-bold bg-white"),
+                                dbc.CardHeader("🏥 Storage Unit Risk Summary Table", className="fw-bold cc-card-header"),
                                 dbc.CardBody(id="room-summary-table"),
                             ],
-                            className="shadow-sm border-0 mb-3",
+                            className="shadow-sm mb-3 cc-card",
                         ),
                     ],
                     lg=8,
@@ -376,8 +414,56 @@ app.layout = dbc.Container(
         ),
     ],
     fluid=True,
-    style={"backgroundColor": "#f4f6f9", "minHeight": "100vh", "paddingBottom": "24px"},
+    className="cc-page-container",
 )
+
+
+app.clientside_callback(
+    """
+    function(theme) {
+        const mode = (theme === "dark") ? "dark" : "light";
+        document.documentElement.setAttribute("data-bs-theme", mode);
+        return mode;
+    }
+    """,
+    Output("theme-sync-sink", "children"),
+    Input("theme-store", "data"),
+)
+
+
+@app.callback(
+    Output("theme-store", "data"),
+    Output("btn-theme-toggle", "children"),
+    Output("btn-theme-toggle", "color"),
+    Input("btn-theme-toggle", "n_clicks"),
+    State("theme-store", "data"),
+)
+def toggle_theme(n_clicks: int | None, current_theme: str | None):
+    """Toggle between Light Mode (Sun) and Dark Mode (Moon)."""
+    theme = current_theme if current_theme in ("light", "dark") else "light"
+    if n_clicks:
+        theme = "dark" if theme == "light" else "light"
+
+    if theme == "dark":
+        return "dark", "☀️ / 🌙 Light", "dark"
+    return "light", "☀️ / 🌙 Dark", "light"
+
+
+@app.callback(
+    Output("user-guide-modal", "is_open"),
+    Output("user-guide-markdown", "children"),
+    Input("btn-open-guide", "n_clicks"),
+    Input("btn-close-guide", "n_clicks"),
+    State("user-guide-modal", "is_open"),
+    prevent_initial_call=True,
+)
+def toggle_user_guide(_open_clicks, _close_clicks, is_open: bool):
+    """Open or close the simple-English User Guide modal and refresh USER_GUIDE.md."""
+    if ctx.triggered_id == "btn-open-guide":
+        return True, _read_user_guide_markdown()
+    if ctx.triggered_id == "btn-close-guide":
+        return False, no_update
+    return bool(is_open), no_update
 
 
 @app.callback(
@@ -462,6 +548,7 @@ def sync_room_options(raw_store: dict[str, Any] | None):
     Input("insulation-slider", "value"),
     Input("backup-hours-slider", "value"),
     Input("doors-rate-slider", "value"),
+    Input("theme-store", "data"),
 )
 def update_dashboard(
     raw_store,
@@ -477,6 +564,7 @@ def update_dashboard(
     insulation_mult,
     backup_hours,
     doors_rate,
+    theme_mode,
 ):
     """Run cleaning, Open-Meteo weather fetch, NumPy analytics, What-If simulation, and Matplotlib plots."""
     min_t = float(min_temp if min_temp is not None else 2.0)
@@ -584,16 +672,23 @@ def update_dashboard(
                         width=4,
                     ),
                 ],
-                className="text-center bg-light rounded py-2 mb-2",
+                className="text-center rounded py-2 mb-2 cc-subbox",
             ),
             dbc.Alert(sim["advice"], color=alert_color, className="mb-0 py-2 small"),
         ]
     )
 
-    # Matplotlib Charts
-    img_telemetry = plot_telemetry_timeline(enriched_df, min_temp=min_t, max_temp=max_t, selected_rooms=selected_rooms)
-    img_risk_ambient = plot_risk_and_ambient(room_summary, weather)
-    img_holdover = plot_holdover_simulation(sim)
+    # Matplotlib Charts (theme-aware)
+    dark_mode = theme_mode == "dark"
+    img_telemetry = plot_telemetry_timeline(
+        enriched_df,
+        min_temp=min_t,
+        max_temp=max_t,
+        selected_rooms=selected_rooms,
+        dark_mode=dark_mode,
+    )
+    img_risk_ambient = plot_risk_and_ambient(room_summary, weather, dark_mode=dark_mode)
+    img_holdover = plot_holdover_simulation(sim, dark_mode=dark_mode)
 
     # Room Summary Table
     if room_summary.empty:

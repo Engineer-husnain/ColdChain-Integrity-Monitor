@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import requests
 
-from app import app, update_dashboard
+from app import app, toggle_theme, update_dashboard
 from src.analytics import analyze_cooling_logs, simulate_thermal_holdover
 from src.data_cleaning import load_and_clean_csv
 from src.plotting import plot_holdover_simulation, plot_risk_and_ambient, plot_telemetry_timeline
@@ -129,11 +129,30 @@ class TestColdChainPipeline(unittest.TestCase):
             insulation_mult=1.6,
             backup_hours=3.0,
             doors_rate=0.5,
+            theme_mode="dark",
         )
         self.assertEqual(len(outputs), 15)
         self.assertTrue(outputs[11].startswith("data:image/png;base64,"))
         self.assertTrue(outputs[12].startswith("data:image/png;base64,"))
         self.assertTrue(outputs[13].startswith("data:image/png;base64,"))
+
+    def test_theme_toggle_and_user_guide_files(self):
+        new_theme, label, color = toggle_theme(None, "light")
+        self.assertEqual(new_theme, "light")
+        self.assertIn("☀️", label)
+        self.assertIn("🌙", label)
+        self.assertEqual(color, "light")
+
+        dark_theme, dark_label, dark_color = toggle_theme(1, "light")
+        self.assertEqual(dark_theme, "dark")
+        self.assertIn("☀️", dark_label)
+        self.assertIn("🌙", dark_label)
+        self.assertEqual(dark_color, "dark")
+
+        root = Path(__file__).resolve().parent.parent
+        self.assertTrue((root / "USER_GUIDE.md").exists())
+        self.assertTrue((root / "USER_GUIDE.ipynb").exists())
+        self.assertTrue((root / "assets" / "theme.css").exists())
 
 
 if __name__ == "__main__":
