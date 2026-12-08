@@ -10,7 +10,7 @@ Think of this app as a **smart guard for medicine fridges and cold rooms**.
 Vaccines, insulin, and fresh fruits spoil if their fridge gets **too warm** or **too cold** (for example, during a power cut or when the door is left open too long).  
 This app helps you:
 1. **Check fridge temperature records** and automatically clean out sensor mistakes or blank entries.
-2. **See live outside weather** for cities in Pakistan (so you know how hot it is outside the fridge).
+2. **See live outside weather** for a selected city (so you know how hot it is outside the fridge).
 3. **Spot danger early** using a simple **0 to 100 Risk Score** (Green = Safe, Yellow = Check Soon, Red = Danger).
 4. **Test "What-If" power cuts** using sliders to see how extra insulation, backup batteries, or keeping the door closed protects your medicines.
 
@@ -105,10 +105,16 @@ These four boxes give you a quick 5-second health check:
    - **What it does:** Lets you view **all fridges together** or pick **one specific unit** (such as `FRIDGE_01` or `FREEZER_01`).
    - *Tip:* Try selecting only `FREEZER_01` together with the `Frozen (-20 °C)` preset to check just your freezer!
 
-5. **Pakistani City (Dropdown)**
-   - **What it does:** Picks which city's live outside weather is pulled from Open-Meteo (`Bahawalpur`, `Lahore`, `Karachi`, `Islamabad`, or `Multan`).
+5. **Add synthetic appliances (Expandable Controls)**
+   - **What it does:** Set how many extra fridges, cold rooms, and freezers to add (0–20 of each). New units receive deterministic, realistic 24-hour sample readings and appear in the storage filter.
+   - **Where the data goes:** Added readings are included in the data-health row counts, risk analysis, KPI cards, charts, summary table, and **Download Clean CSV**. They are added for the current dataset (default or uploaded) for this app run; they do not overwrite the source CSV.
+   - **Example:** Adding one fridge to the default data creates the next available ID, such as `FRIDGE_03`.
 
-6. **Simulate Offline Mode (Switch)**
+6. **City (Dropdown) and Or enter any city (Text Box)**
+   - **What it does:** Choose one of the built-in Pakistani cities, or type another city in the text box. The text-box entry takes priority over the dropdown.
+   - **Custom city support:** When online, Open-Meteo Geocoding looks up the city and the weather feed uses its coordinates. The result is saved in the local weather cache, so it can be used in Offline Mode later. Built-in cities include Bahawalpur, Lahore, Karachi, Islamabad, Multan, Faisalabad, Rawalpindi, Peshawar, Quetta, Sialkot, Hyderabad, Gujranwala, Sukkur, Abbottabad, and Rahim Yar Khan.
+
+7. **Simulate Offline Mode (Switch)**
    - **What it does:** Lets you test how the app works **without internet**. Turn it ON to see the app safely switch to saved local weather (`Offline Cache`) without crashing.
 
 ---

@@ -6,7 +6,7 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -67,6 +67,66 @@ class TestColdChainPipeline(unittest.TestCase):
                 self.assertFalse(fallback["is_live"])
                 self.assertEqual(fallback["source"], "Offline Cache")
                 self.assertIn("ConnectionError", fallback["note"])
+
+    def test_custom_city_geocoding_and_offline_cache(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_file = Path(tmpdir) / "weather_cache.json"
+            geocoding_response = Mock()
+            geocoding_response.json.return_value = {
+                "results": [{"name": "London", "country_code": "GB", "latitude": 51.5, "longitude": -0.12}]
+            }
+            forecast_response = Mock()
+            forecast_response.json.return_value = {
+                "current": {"temperature_2m": 12.3, "relative_humidity_2m": 70},
+                "hourly": {
+                    "temperature_2m": [12.0] * 24,
+                    "relative_humidity_2m": [70.0] * 24,
+                    "time": [f"2026-12-01T{hour:02d}:00" for hour in range(24)],
+                },
+            }
+            with patch(
+                "src.weather_client.requests.get",
+                side_effect=[geocoding_response, forecast_response],
+            ) as get:
+                live = fetch_city_weather("London", cache_path=cache_file)
+
+            self.assertTrue(live["is_live"])
+            self.assertEqual(live["city"], "London, GB")
+            self.assertEqual(get.call_count, 2)
+
+            offline = fetch_city_weather("London", force_offline=True, cache_path=cache_file)
+            self.assertFalse(offline["is_live"])
+            self.assertEqual(offline["city"], "London, GB")
+            self.assertEqual(offline["current_temp_c"], 12.3)
+
+    def test_synthetic_appliance_scaling_appends_24_hour_units(self):
+        df, _, _ = st_app._load_active_dataset(None)
+        original_count = len(df)
+        scaled = st_app._generate_demo_appliance_data(
+            df,
+            extra_fridges=1,
+            extra_cold_rooms=1,
+            extra_freezers=1,
+        )
+
+        self.assertEqual(len(scaled), original_count + 3 * 96)
+        self.assertEqual(
+            sorted(set(scaled["room_id"]) - set(df["room_id"])),
+            ["COLD_ROOM_B", "FREEZER_02", "FRIDGE_03"],
+        )
+        generated = scaled[~scaled["room_id"].isin(df["room_id"])]
+        self.assertEqual(
+            generated.groupby("room_id").size().to_dict(),
+            {"COLD_ROOM_B": 96, "FREEZER_02": 96, "FRIDGE_03": 96},
+        )
+        analysis = analyze_cooling_logs(scaled)
+        self.assertTrue(
+            {"COLD_ROOM_B", "FREEZER_02", "FRIDGE_03"}.issubset(
+                set(analysis["room_summary"]["room_id"])
+            )
+        )
+        self.assertIn("FRIDGE_03", build_clean_csv_string(scaled))
+        self.assertEqual(len(df), original_count)
 
     def test_analytics_risk_scoring_and_holdover_bounds(self):
         df, _ = load_and_clean_csv(DEFAULT_CSV)

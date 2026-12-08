@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import math
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,9 @@ def _init_session_state() -> None:
         "insulation_mult": 1.6,
         "backup_hours": 3.0,
         "doors_rate": 0.5,
+        "extra_fridges": 0,
+        "extra_cold_rooms": 0,
+        "extra_freezers": 0,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -244,6 +248,77 @@ def _load_active_dataset(uploaded_file: Any) -> tuple[pd.DataFrame, dict[str, An
     return df, audit, "data/cooling_logs.csv (Default)"
 
 
+def _generate_demo_appliance_data(
+    df: pd.DataFrame,
+    extra_fridges: int = 0,
+    extra_cold_rooms: int = 0,
+    extra_freezers: int = 0,
+) -> pd.DataFrame:
+    """Append deterministic 24-hour sample telemetry for requested extra units."""
+    appliance_counts = {
+        "FRIDGE": extra_fridges,
+        "COLD_ROOM": extra_cold_rooms,
+        "FREEZER": extra_freezers,
+    }
+    if any(count < 0 for count in appliance_counts.values()):
+        raise ValueError("Additional appliance counts cannot be negative.")
+    if not any(appliance_counts.values()):
+        return df
+
+    existing_ids = set(df["room_id"].astype(str)) if "room_id" in df else set()
+    room_ids: list[tuple[str, str]] = []
+    for appliance, count in appliance_counts.items():
+        if appliance == "COLD_ROOM":
+            candidates = [f"COLD_ROOM_{chr(letter)}" for letter in range(ord("A"), ord("Z") + 1)]
+            candidates.extend(f"COLD_ROOM_{number:02d}" for number in range(1, 100))
+        else:
+            candidates = [f"{appliance}_{number:02d}" for number in range(1, 100)]
+        available_ids = [room_id for room_id in candidates if room_id not in existing_ids]
+        if count > len(available_ids):
+            raise ValueError(f"No available {appliance.lower()} IDs remain for {count} additional unit(s).")
+        for room_id in available_ids[:count]:
+            existing_ids.add(room_id)
+            room_ids.append((appliance, room_id))
+
+    if not df.empty and "timestamp" in df:
+        first_timestamp = pd.to_datetime(df["timestamp"], errors="coerce").min()
+    else:
+        first_timestamp = pd.NaT
+    start = (
+        first_timestamp.normalize()
+        if pd.notna(first_timestamp)
+        else pd.Timestamp.now().normalize()
+    )
+    timestamps = pd.date_range(start=start, periods=96, freq="15min")
+    appliance_profiles = {
+        "FRIDGE": (4.5, 0.35, 48.0),
+        "COLD_ROOM": (3.5, 0.45, 55.0),
+        "FREEZER": (-19.5, 0.7, 35.0),
+    }
+
+    generated_rows: list[dict[str, Any]] = []
+    for unit_index, (appliance, room_id) in enumerate(room_ids):
+        baseline, amplitude, humidity_base = appliance_profiles[appliance]
+        phase = unit_index * 0.7
+        for reading_index, timestamp in enumerate(timestamps):
+            daily_cycle = math.sin((2.0 * math.pi * reading_index / 96.0) + phase)
+            generated_rows.append(
+                {
+                    "timestamp": timestamp,
+                    "room_id": room_id,
+                    "internal_temp_c": round(baseline + amplitude * daily_cycle, 2),
+                    "compressor_status": "OFF" if reading_index % 48 == 24 else "ON",
+                    "door_open_event": int(reading_index % 32 == (unit_index % 32)),
+                    "humidity_pct": round(humidity_base + 2.0 * daily_cycle, 1),
+                }
+            )
+
+    generated_df = pd.DataFrame(generated_rows)
+    if df.empty:
+        return generated_df
+    return pd.concat([df, generated_df], ignore_index=True)
+
+
 def _render_room_table_html(room_summary: pd.DataFrame) -> str:
     """Build an HTML summary table with colored status badges."""
     rows_html = []
@@ -362,6 +437,44 @@ def main() -> None:
                 step=0.5,
                 key="max_temp_slider",
             )
+            with st.expander("Add synthetic appliances", expanded=False):
+                st.caption("Adds realistic 24-hour sample readings to the charts, metrics, and Clean CSV.")
+                extra_fridges = st.number_input(
+                    "Extra fridges",
+                    min_value=0,
+                    max_value=20,
+                    step=1,
+                    key="extra_fridges",
+                )
+                extra_cold_rooms = st.number_input(
+                    "Extra cold rooms",
+                    min_value=0,
+                    max_value=20,
+                    step=1,
+                    key="extra_cold_rooms",
+                )
+                extra_freezers = st.number_input(
+                    "Extra freezers",
+                    min_value=0,
+                    max_value=20,
+                    step=1,
+                    key="extra_freezers",
+                )
+            try:
+                base_df = df
+                df = _generate_demo_appliance_data(
+                    base_df,
+                    extra_fridges=int(extra_fridges),
+                    extra_cold_rooms=int(extra_cold_rooms),
+                    extra_freezers=int(extra_freezers),
+                )
+                generated_rows = len(df) - len(base_df)
+                if generated_rows:
+                    audit["total_rows"] += generated_rows
+                    audit["clean_rows"] += generated_rows
+                    source_name += " + synthetic appliances"
+            except ValueError as exc:
+                st.error(f"Could not add synthetic appliances: {exc}")
             available_rooms = sorted(df["room_id"].unique().tolist()) if not df.empty else []
             selected_rooms = st.multiselect(
                 "Filter Storage Units",
@@ -370,9 +483,14 @@ def main() -> None:
                 placeholder="All valid units",
             )
             city = st.selectbox(
-                "Pakistani City (Open-Meteo API)",
+                "City (Open-Meteo API)",
                 options=list(PAKISTANI_CITIES.keys()),
                 key="city_select",
+            )
+            custom_city = st.text_input(
+                "Or enter any city",
+                placeholder="e.g. Muzaffargarh or London",
+                help="A custom city is looked up with Open-Meteo Geocoding and saved in the weather cache.",
             )
             force_offline = st.toggle(
                 "Simulate Offline Mode (Use Local Cache)",
@@ -428,7 +546,8 @@ def main() -> None:
     if min_t >= max_t:
         max_t = min_t + 0.5
 
-    weather = fetch_city_weather(city=city, force_offline=bool(force_offline))
+    selected_city = custom_city.strip() or city
+    weather = fetch_city_weather(city=selected_city, force_offline=bool(force_offline))
 
     active_df = df.copy()
     if selected_rooms and not active_df.empty:
