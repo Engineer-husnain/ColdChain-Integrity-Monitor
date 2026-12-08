@@ -96,7 +96,7 @@ def _inject_theme_css(dark_mode: bool) -> None:
             color: {text};
         }}
         .block-container {{
-            padding-top: 1.2rem;
+            padding-top: 4.2rem;
             padding-bottom: 2rem;
             max-width: 1480px;
         }}
@@ -128,12 +128,89 @@ def _inject_theme_css(dark_mode: bool) -> None:
             font-weight: 600;
         }}
         .cc-header-banner {{
-            background: linear-gradient(135deg, #2c3e50 0%, #1f4e78 100%);
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            min-height: 104px;
+            overflow: hidden;
+            background: linear-gradient(115deg, #10243d 0%, #17486a 68%, #126b70 135%);
             color: #ffffff;
-            padding: 1.15rem 1.4rem;
-            border-radius: 10px;
+            padding: 1.1rem 1.35rem;
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 14px;
             margin-bottom: 1rem;
-            box-shadow: 0 3px 10px rgba(0,0,0,0.12);
+            box-shadow: 0 8px 22px rgba(18, 45, 70, 0.18);
+        }}
+        .cc-brand-mark {{
+            display: grid;
+            place-items: center;
+            flex: 0 0 48px;
+            width: 48px;
+            height: 48px;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 14px;
+            background: rgba(255,255,255,0.11);
+            color: #a4f0e2;
+            font-size: 1.65rem;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
+        }}
+        .cc-brand-copy {{
+            min-width: 0;
+        }}
+        .cc-brand-kicker {{
+            color: #a4f0e2;
+            font-size: 0.66rem;
+            font-weight: 800;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+        }}
+        .cc-brand-title {{
+            margin-top: 0.14rem;
+            color: #ffffff;
+            font-size: clamp(1.25rem, 2vw, 1.75rem);
+            font-weight: 800;
+            letter-spacing: -0.035em;
+            line-height: 1.08;
+        }}
+        .cc-brand-subtitle {{
+            margin-top: 0.35rem;
+            color: rgba(255,255,255,0.76);
+            font-size: 0.79rem;
+            line-height: 1.35;
+        }}
+        .cc-header-weather {{
+            box-sizing: border-box;
+            display: block;
+            width: 100%;
+            min-height: 3.2rem;
+            padding: 0.5rem 0.65rem;
+            border-radius: 10px;
+            font-size: 0.76rem;
+            line-height: 1.4;
+            text-align: left;
+            white-space: normal;
+        }}
+        .cc-weather-source {{
+            font-size: 0.65rem;
+            font-weight: 600;
+            opacity: 0.9;
+        }}
+        @media (max-width: 700px) {{
+            .cc-header-banner {{
+                min-height: 90px;
+                gap: 0.75rem;
+                padding: 0.9rem;
+            }}
+            .cc-brand-mark {{
+                flex-basis: 42px;
+                width: 42px;
+                height: 42px;
+                border-radius: 12px;
+            }}
+            .cc-brand-subtitle {{
+                font-size: 0.72rem;
+            }}
         }}
         .cc-card-title {{
             font-weight: 700;
@@ -360,9 +437,13 @@ def main() -> None:
         st.markdown(
             """
             <div class="cc-header-banner">
-                <div style="font-size:1.65rem;font-weight:800;line-height:1.2;">❄️ ColdChain Integrity Monitor</div>
-                <div style="font-size:0.88rem;opacity:0.85;margin-top:0.25rem;">
-                    CE-303 Complex Engineering Problem • Cold-Storage &amp; Medicine Fridge Cooling Guard
+                <div class="cc-brand-mark" aria-hidden="true">❄</div>
+                <div class="cc-brand-copy">
+                    <div class="cc-brand-kicker">Cold-chain assurance · CE-303</div>
+                    <div class="cc-brand-title">Integrity Monitor</div>
+                    <div class="cc-brand-subtitle">
+                        Storage safety <span aria-hidden="true">·</span> live weather <span aria-hidden="true">·</span> outage readiness
+                    </div>
                 </div>
             </div>
             """,
@@ -373,11 +454,11 @@ def main() -> None:
         btn_col1, btn_col2, badge_col = st.columns([1.2, 1.2, 2.2], vertical_alignment="center")
         with btn_col1:
             toggle_label = "☀️ / 🌙 Light" if dark_mode else "☀️ / 🌙 Dark"
-            if st.button(toggle_label, key="btn_theme_toggle", width="stretch", help="Switch between Light Mode (Sun) and Dark Mode (Moon)"):
+            if st.button(toggle_label, key="btn_theme_toggle", width="content", help="Switch between Light Mode (Sun) and Dark Mode (Moon)"):
                 st.session_state["theme_mode"] = "light" if dark_mode else "dark"
                 st.rerun()
         with btn_col2:
-            if st.button("❓ User Guide", key="btn_user_guide", width="stretch"):
+            if st.button("❓ User Guide", key="btn_user_guide", width="content"):
                 _show_user_guide_dialog()
         header_badge_slot = badge_col.empty()
 
@@ -582,9 +663,10 @@ def main() -> None:
     badge_bg = "#198754" if weather.get("is_live") else "#f0ad4e"
     badge_fg = "#ffffff" if weather.get("is_live") else "#212529"
     header_badge_slot.markdown(
-        f"<div class='cc-pill' style='background:{badge_bg};color:{badge_fg};width:100%;padding:0.5rem 0.7rem;'>"
-        f"{html.escape(str(weather['source']))} • {html.escape(str(weather['city']))}: "
-        f"{weather['current_temp_c']} °C ({weather['current_humidity_pct']}% RH)"
+        f"<div class='cc-pill cc-header-weather' style='background:{badge_bg};color:{badge_fg};'>"
+        f"<span class='cc-weather-source'>{html.escape(str(weather['source']))}</span><br>"
+        f"<strong>{html.escape(str(weather['city']))}</strong> · "
+        f"{weather['current_temp_c']} °C · {weather['current_humidity_pct']}% RH"
         "</div>",
         unsafe_allow_html=True,
     )
