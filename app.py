@@ -1,14 +1,13 @@
-"""ColdChain Integrity Monitor — Plotly Dash Application (CE-303 CEP)."""
+"""ColdChain Integrity Monitor — Streamlit Application (CE-303 CEP)."""
 
 from __future__ import annotations
 
-import base64
-import os
+import html
 from pathlib import Path
 from typing import Any
 
-import dash_bootstrap_components as dbc
-from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
+import pandas as pd
+import streamlit as st
 
 from src.analytics import STORAGE_PROFILES, analyze_cooling_logs, simulate_thermal_holdover
 from src.data_cleaning import load_and_clean_csv
@@ -18,6 +17,12 @@ from src.weather_client import PAKISTANI_CITIES, fetch_city_weather
 
 DEFAULT_CSV_PATH = Path(__file__).resolve().parent / "data" / "cooling_logs.csv"
 USER_GUIDE_PATH = Path(__file__).resolve().parent / "USER_GUIDE.md"
+
+st.set_page_config(
+    page_title="ColdChain Integrity Monitor | CE-303",
+    page_icon="❄️",
+    layout="wide",
+)
 
 
 def _read_user_guide_markdown() -> str:
@@ -29,553 +34,402 @@ def _read_user_guide_markdown() -> str:
         pass
     return "User guide file (`USER_GUIDE.md`) not found."
 
-app = Dash(
-    __name__,
-    external_stylesheets=[dbc.themes.FLATLY],
-    title="ColdChain Integrity Monitor | CE-303",
-    meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
-)
-server = app.server
+
+def _init_session_state() -> None:
+    """Initialize persistent Streamlit session state defaults."""
+    defaults: dict[str, Any] = {
+        "theme_mode": "light",
+        "uploader_key": 0,
+        "profile_select": "Vaccines (2–8 °C)",
+        "min_temp_slider": 2.0,
+        "max_temp_slider": 8.0,
+        "city_select": "Bahawalpur",
+        "offline_toggle": False,
+        "use_live_ambient": True,
+        "manual_ambient": 38,
+        "outage_hours": 8.0,
+        "insulation_mult": 1.6,
+        "backup_hours": 3.0,
+        "doors_rate": 0.5,
+    }
+    for key, val in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = val
 
 
-def _load_source_dataframe(raw_store: dict[str, Any] | None):
-    """Load and clean either uploaded CSV content or the default repository dataset."""
-    if raw_store and raw_store.get("csv_bytes_b64"):
-        raw_bytes = base64.b64decode(raw_store["csv_bytes_b64"])
+def _sync_profile_limits() -> None:
+    """Update min/max temperature sliders when storage preset changes."""
+    profile = st.session_state.get("profile_select", "Vaccines (2–8 °C)")
+    preset = STORAGE_PROFILES.get(profile, STORAGE_PROFILES["Vaccines (2–8 °C)"])
+    st.session_state["min_temp_slider"] = float(preset["min_temp"])
+    st.session_state["max_temp_slider"] = float(preset["max_temp"])
+
+
+def _inject_theme_css(dark_mode: bool) -> None:
+    """Inject Light or Dark mode CSS matching the Flatly / Darkly visual design."""
+    if dark_mode:
+        page_bg = "#111620"
+        card_bg = "#1b2230"
+        sub_bg = "#252f42"
+        border = "#334155"
+        text = "#e9ecef"
+        muted = "#94a3b8"
+        input_bg = "#222b3c"
+    else:
+        page_bg = "#f4f6f9"
+        card_bg = "#ffffff"
+        sub_bg = "#f8f9fa"
+        border = "#dee2e6"
+        text = "#212529"
+        muted = "#6c757d"
+        input_bg = "#ffffff"
+
+    st.markdown(
+        f"""
+        <style>
+        .stApp {{
+            background-color: {page_bg};
+            color: {text};
+        }}
+        .block-container {{
+            padding-top: 1.2rem;
+            padding-bottom: 2rem;
+            max-width: 1480px;
+        }}
+        [data-testid="stHeader"] {{
+            background-color: {page_bg};
+        }}
+        [data-testid="stVerticalBlockBorderWrapper"] {{
+            background-color: {card_bg};
+            border: 1px solid {border} !important;
+            border-radius: 10px !important;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+        }}
+        h1, h2, h3, h4, h5, p, label, span, div {{
+            color: inherit;
+        }}
+        .stSelectbox label, .stMultiSelect label, .stSlider label, .stToggle label, .stFileUploader label {{
+            color: {text} !important;
+            font-weight: 600;
+            font-size: 0.9rem;
+        }}
+        [data-baseweb="select"] > div,
+        [data-testid="stFileUploaderDropzone"] {{
+            background-color: {input_bg} !important;
+            border-color: {border} !important;
+            color: {text} !important;
+        }}
+        .stButton > button, .stDownloadButton > button {{
+            border-radius: 7px;
+            font-weight: 600;
+        }}
+        .cc-header-banner {{
+            background: linear-gradient(135deg, #2c3e50 0%, #1f4e78 100%);
+            color: #ffffff;
+            padding: 1.15rem 1.4rem;
+            border-radius: 10px;
+            margin-bottom: 1rem;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.12);
+        }}
+        .cc-card-title {{
+            font-weight: 700;
+            font-size: 1rem;
+            color: {text};
+            border-bottom: 1px solid {border};
+            padding-bottom: 0.55rem;
+            margin-bottom: 0.75rem;
+        }}
+        .cc-kpi-box {{
+            background-color: {card_bg};
+            border: 1px solid {border};
+            border-radius: 10px;
+            padding: 0.9rem 1.05rem;
+            height: 100%;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+        }}
+        .cc-kpi-label {{
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: {muted};
+            letter-spacing: 0.03em;
+        }}
+        .cc-kpi-value {{
+            font-size: 1.75rem;
+            font-weight: 800;
+            margin: 0.25rem 0;
+        }}
+        .cc-kpi-sub {{
+            font-size: 0.82rem;
+            color: {muted};
+        }}
+        .cc-pill {{
+            display: inline-block;
+            padding: 0.28rem 0.65rem;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #ffffff;
+            text-align: center;
+        }}
+        .cc-pill-grid {{
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 0.45rem;
+            margin-top: 0.65rem;
+        }}
+        @media (max-width: 900px) {{
+            .cc-pill-grid {{
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }}
+        }}
+        .cc-whatif-grid {{
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.5rem;
+            background-color: {sub_bg};
+            border: 1px solid {border};
+            border-radius: 8px;
+            padding: 0.6rem;
+            text-align: center;
+            margin: 0.65rem 0;
+        }}
+        .cc-table {{
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88rem;
+        }}
+        .cc-table th, .cc-table td {{
+            border: 1px solid {border};
+            padding: 0.5rem 0.65rem;
+            text-align: left;
+            color: {text};
+        }}
+        .cc-table th {{
+            background-color: {sub_bg};
+            font-weight: 700;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+@st.dialog("📘 ColdChain Monitor — Simple User Guide", width="large")
+def _show_user_guide_dialog() -> None:
+    """Display the editable simple-English USER_GUIDE.md inside a popup modal."""
+    st.markdown(_read_user_guide_markdown())
+
+
+def _badge_color_hex(color_name: str) -> str:
+    """Map Bootstrap semantic color names to crisp hex values."""
+    return {
+        "primary": "#0d6efd",
+        "secondary": "#6c757d",
+        "success": "#198754",
+        "danger": "#dc3545",
+        "warning": "#ffc107",
+        "info": "#0dcaf0",
+        "dark": "#343a40",
+    }.get(color_name, "#6c757d")
+
+
+def _load_active_dataset(uploaded_file: Any) -> tuple[pd.DataFrame, dict[str, Any], str]:
+    """Load and clean either a user-uploaded CSV or the default repository dataset."""
+    if uploaded_file is not None:
+        raw_bytes = uploaded_file.getvalue()
         df, audit = load_and_clean_csv(raw_bytes)
-        source_name = raw_store.get("filename", "Uploaded CSV")
-        return df, audit, source_name
-
+        return df, audit, uploaded_file.name
     df, audit = load_and_clean_csv(DEFAULT_CSV_PATH)
     return df, audit, "data/cooling_logs.csv (Default)"
 
 
-def _kpi_card(title: str, value_id: str, sub_id: str, accent: str = "primary") -> dbc.Card:
-    """Create a uniform KPI summary card."""
-    return dbc.Card(
-        dbc.CardBody(
-            [
-                html.Div(title, className="text-muted small fw-semibold text-uppercase"),
-                html.H3(id=value_id, className=f"fw-bold text-{accent} mb-1 mt-1"),
-                html.Div(id=sub_id, className="small text-secondary"),
-            ]
-        ),
-        className="shadow-sm h-100 cc-card",
+def _render_room_table_html(room_summary: pd.DataFrame) -> str:
+    """Build an HTML summary table with colored status badges."""
+    rows_html = []
+    for _, row in room_summary.iterrows():
+        bg = _badge_color_hex(str(row["status_color"]))
+        txt_col = "#212529" if row["status_color"] == "warning" else "#ffffff"
+        badge = f"<span class='cc-pill' style='background:{bg};color:{txt_col};font-size:0.74rem;'>{html.escape(str(row['status']))}</span>"
+        rows_html.append(
+            "<tr>"
+            f"<td><strong>{html.escape(str(row['room_id']))}</strong></td>"
+            f"<td>{int(row['readings'])}</td>"
+            f"<td>{row['avg_temp_c']:.2f}</td>"
+            f"<td>{row['min_temp_c']:.1f} / {row['max_temp_c']:.1f}</td>"
+            f"<td>{row['excursion_minutes']:.0f}</td>"
+            f"<td>{int(row['door_opens'])}</td>"
+            f"<td>{row['risk_score']:.1f}</td>"
+            f"<td>{badge}</td>"
+            "</tr>"
+        )
+    return (
+        "<table class='cc-table'>"
+        "<thead><tr>"
+        "<th>Unit</th><th>Readings</th><th>Avg (°C)</th><th>Min / Max (°C)</th>"
+        "<th>Excursion (min)</th><th>Doors</th><th>Risk Score</th><th>Status</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody>"
+        "</table>"
     )
 
 
-app.layout = dbc.Container(
-    [
-        dcc.Store(id="raw-csv-store", data=None),
-        dcc.Store(id="theme-store", data="light", storage_type="local"),
-        html.Div(id="theme-sync-sink", style={"display": "none"}),
-        dcc.Download(id="download-clean-csv"),
-        dcc.Download(id="download-summary-txt"),
-        dbc.Modal(
-            [
-                dbc.ModalHeader(dbc.ModalTitle("📘 ColdChain Monitor — Simple User Guide")),
-                dbc.ModalBody(dcc.Markdown(id="user-guide-markdown", children=_read_user_guide_markdown())),
-                dbc.ModalFooter(
-                    dbc.Button("Close", id="btn-close-guide", color="primary", size="sm")
-                ),
-            ],
-            id="user-guide-modal",
-            size="xl",
-            scrollable=True,
-            is_open=False,
-        ),
-        # Header
-        dbc.Row(
-            dbc.Col(
-                dbc.Card(
-                    dbc.CardBody(
-                        dbc.Row(
-                            [
-                                dbc.Col(
-                                    [
-                                        html.H2(
-                                            "❄️ ColdChain Integrity Monitor",
-                                            className="fw-bold mb-1 text-white",
-                                        ),
-                                        html.Div(
-                                            "CE-303 Complex Engineering Problem • Cold-Storage & Medicine Fridge Cooling Guard",
-                                            className="text-light opacity-75 small",
-                                        ),
-                                    ],
-                                    md=7,
-                                ),
-                                dbc.Col(
-                                    html.Div(
-                                        [
-                                            html.Div(
-                                                [
-                                                    dbc.Button(
-                                                        "☀️ / 🌙 Dark",
-                                                        id="btn-theme-toggle",
-                                                        color="light",
-                                                        size="sm",
-                                                        className="me-2 fw-semibold",
-                                                        title="Switch between Light Mode (Sun) and Dark Mode (Moon)",
-                                                    ),
-                                                    dbc.Button(
-                                                        "❓ User Guide",
-                                                        id="btn-open-guide",
-                                                        color="light",
-                                                        outline=True,
-                                                        size="sm",
-                                                        className="fw-semibold",
-                                                    ),
-                                                ],
-                                                className="d-inline-flex align-items-center me-md-2 mb-2 mb-md-0",
-                                            ),
-                                            html.Div(id="header-weather-badge", className="d-inline-block"),
-                                        ],
-                                        className="d-flex flex-wrap justify-content-md-end align-items-center mt-2 mt-md-0",
-                                    ),
-                                    md=5,
-                                ),
-                            ],
-                            align="center",
-                        )
-                    ),
-                    color="primary",
-                    className="shadow-sm border-0 mb-3 mt-3",
-                ),
-                width=12,
-            )
-        ),
-        # Must-Have Control (a) Data Health Box & (c) Custom CSV Upload / Summary Download
-        dbc.Row(
-            [
-                dbc.Col(
-                    dbc.Card(
-                        [
-                            dbc.CardHeader("🩺 Data Health Box (Regex + Pandas + API Status)", className="fw-bold cc-card-header"),
-                            dbc.CardBody(id="data-health-body"),
-                        ],
-                        className="shadow-sm h-100 cc-card",
-                    ),
-                    lg=7,
-                    className="mb-3",
-                ),
-                dbc.Col(
-                    dbc.Card(
-                        [
-                            dbc.CardHeader("📂 Custom CSV Test Upload & Report Export", className="fw-bold cc-card-header"),
-                            dbc.CardBody(
-                                [
-                                    dcc.Upload(
-                                        id="upload-csv",
-                                        children=html.Div(
-                                            [
-                                                "Drag & drop a test CSV file or ",
-                                                html.B("Click to Browse", className="text-primary"),
-                                            ]
-                                        ),
-                                        className="cc-upload-box",
-                                        multiple=False,
-                                    ),
-                                    html.Div(id="upload-feedback", className="small mt-2"),
-                                    dbc.Row(
-                                        [
-                                            dbc.Col(
-                                                dbc.Button(
-                                                    "Download Clean CSV",
-                                                    id="btn-download-csv",
-                                                    color="success",
-                                                    size="sm",
-                                                    className="w-100",
-                                                ),
-                                                sm=4,
-                                                className="mt-2",
-                                            ),
-                                            dbc.Col(
-                                                dbc.Button(
-                                                    "Download Summary (.txt)",
-                                                    id="btn-download-txt",
-                                                    color="info",
-                                                    size="sm",
-                                                    className="w-100 text-white",
-                                                ),
-                                                sm=4,
-                                                className="mt-2",
-                                            ),
-                                            dbc.Col(
-                                                dbc.Button(
-                                                    "Reset Default CSV",
-                                                    id="btn-reset-csv",
-                                                    color="secondary",
-                                                    outline=True,
-                                                    size="sm",
-                                                    className="w-100",
-                                                ),
-                                                sm=4,
-                                                className="mt-2",
-                                            ),
-                                        ]
-                                    ),
-                                ]
-                            ),
-                        ],
-                        className="shadow-sm h-100 cc-card",
-                    ),
-                    lg=5,
-                    className="mb-3",
-                ),
-            ]
-        ),
-        # KPI Cards Row
-        dbc.Row(
-            [
-                dbc.Col(_kpi_card("Overall Spoilage Risk", "kpi-risk-val", "kpi-risk-sub", "danger"), sm=6, lg=3, className="mb-3"),
-                dbc.Col(_kpi_card("Total Excursion Time", "kpi-exc-val", "kpi-exc-sub", "warning"), sm=6, lg=3, className="mb-3"),
-                dbc.Col(_kpi_card("Chamber Temperature", "kpi-temp-val", "kpi-temp-sub", "primary"), sm=6, lg=3, className="mb-3"),
-                dbc.Col(_kpi_card("Outages & Door Events", "kpi-ops-val", "kpi-ops-sub", "info"), sm=6, lg=3, className="mb-3"),
-            ]
-        ),
-        # Main Controls + Matplotlib Charts
-        dbc.Row(
-            [
-                # Left Control Panel
-                dbc.Col(
-                    [
-                        # Profile, Thresholds & Weather Card
-                        dbc.Card(
-                            [
-                                dbc.CardHeader("⚙️ Cold-Storage Profile & Live Weather", className="fw-bold cc-card-header"),
-                                dbc.CardBody(
-                                    [
-                                        dbc.Label("Storage Preset", className="fw-semibold small"),
-                                        dcc.Dropdown(
-                                            id="profile-dropdown",
-                                            options=[{"label": k, "value": k} for k in STORAGE_PROFILES],
-                                            value="Vaccines (2–8 °C)",
-                                            clearable=False,
-                                            className="mb-3",
-                                        ),
-                                        dbc.Label("Min Safe Temp (°C)", className="fw-semibold small"),
-                                        dcc.Slider(
-                                            id="min-temp-slider",
-                                            min=-30,
-                                            max=15,
-                                            step=0.5,
-                                            value=2.0,
-                                            marks={-30: "-30", -20: "-20", -10: "-10", 0: "0", 2: "2", 8: "8", 15: "15"},
-                                            tooltip={"placement": "bottom", "always_visible": True},
-                                        ),
-                                        html.Div(className="mb-3"),
-                                        dbc.Label("Max Safe Temp (°C)", className="fw-semibold small"),
-                                        dcc.Slider(
-                                            id="max-temp-slider",
-                                            min=-25,
-                                            max=25,
-                                            step=0.5,
-                                            value=8.0,
-                                            marks={-25: "-25", -17: "-17", 0: "0", 4: "4", 8: "8", 15: "15", 25: "25"},
-                                            tooltip={"placement": "bottom", "always_visible": True},
-                                        ),
-                                        html.Div(className="mb-3"),
-                                        dbc.Label("Filter Storage Units", className="fw-semibold small"),
-                                        dcc.Dropdown(
-                                            id="room-filter-dropdown",
-                                            multi=True,
-                                            placeholder="All valid units",
-                                            className="mb-3",
-                                        ),
-                                        dbc.Label("Pakistani City (Open-Meteo API)", className="fw-semibold small"),
-                                        dcc.Dropdown(
-                                            id="city-dropdown",
-                                            options=[{"label": c, "value": c} for c in PAKISTANI_CITIES],
-                                            value="Bahawalpur",
-                                            clearable=False,
-                                            className="mb-2",
-                                        ),
-                                        dbc.Switch(
-                                            id="offline-toggle",
-                                            label="Simulate Offline Mode (Use Local Cache)",
-                                            value=False,
-                                            className="mt-2",
-                                        ),
-                                    ]
-                                ),
-                            ],
-                            className="shadow-sm mb-3 cc-card",
-                        ),
-                        # Must-Have Control (b): "What-If" Holdover Decision Calculator
-                        dbc.Card(
-                            [
-                                dbc.CardHeader("🧮 What-If Thermal Holdover Calculator", className="fw-bold cc-card-header"),
-                                dbc.CardBody(
-                                    [
-                                        dbc.Switch(
-                                            id="use-live-ambient-switch",
-                                            label="Use Live/Cached City Ambient Temp",
-                                            value=True,
-                                            className="mb-2",
-                                        ),
-                                        dbc.Label("Manual Ambient Override (°C)", className="fw-semibold small"),
-                                        dcc.Slider(
-                                            id="manual-ambient-slider",
-                                            min=10,
-                                            max=50,
-                                            step=1,
-                                            value=38,
-                                            marks={10: "10°C", 25: "25°C", 38: "38°C", 50: "50°C"},
-                                            tooltip={"placement": "bottom", "always_visible": True},
-                                        ),
-                                        html.Div(className="mb-3"),
-                                        dbc.Label("Power Outage Duration (Hours)", className="fw-semibold small"),
-                                        dcc.Slider(
-                                            id="outage-hours-slider",
-                                            min=1,
-                                            max=24,
-                                            step=0.5,
-                                            value=8.0,
-                                            marks={1: "1h", 6: "6h", 12: "12h", 18: "18h", 24: "24h"},
-                                            tooltip={"placement": "bottom", "always_visible": True},
-                                        ),
-                                        html.Div(className="mb-3"),
-                                        dbc.Label("Insulation R-Value Upgrade (Multiplier)", className="fw-semibold small"),
-                                        dcc.Slider(
-                                            id="insulation-slider",
-                                            min=1.0,
-                                            max=3.0,
-                                            step=0.1,
-                                            value=1.6,
-                                            marks={1.0: "1.0x", 1.5: "1.5x", 2.0: "2.0x", 2.5: "2.5x", 3.0: "3.0x"},
-                                            tooltip={"placement": "bottom", "always_visible": True},
-                                        ),
-                                        html.Div(className="mb-3"),
-                                        dbc.Label("Battery / PCM Backup Holdover (Hours)", className="fw-semibold small"),
-                                        dcc.Slider(
-                                            id="backup-hours-slider",
-                                            min=0,
-                                            max=12,
-                                            step=0.5,
-                                            value=3.0,
-                                            marks={0: "0h", 3: "3h", 6: "6h", 9: "9h", 12: "12h"},
-                                            tooltip={"placement": "bottom", "always_visible": True},
-                                        ),
-                                        html.Div(className="mb-3"),
-                                        dbc.Label("Door Openings / Hour During Outage", className="fw-semibold small"),
-                                        dcc.Slider(
-                                            id="doors-rate-slider",
-                                            min=0,
-                                            max=4,
-                                            step=0.25,
-                                            value=0.5,
-                                            marks={0: "0", 1: "1", 2: "2", 3: "3", 4: "4"},
-                                            tooltip={"placement": "bottom", "always_visible": True},
-                                        ),
-                                        html.Div(id="whatif-summary-box", className="mt-3"),
-                                    ]
-                                ),
-                            ],
-                            className="shadow-sm mb-3 cc-card",
-                        ),
-                    ],
-                    lg=4,
-                ),
-                # Right Charts & Room Breakdown Column
-                dbc.Col(
-                    [
-                        dbc.Card(
-                            [
-                                dbc.CardHeader("📈 Telemetry Timeline & Threshold Excursions (Matplotlib)", className="fw-bold cc-card-header"),
-                                dbc.CardBody(html.Img(id="chart-telemetry", style={"width": "100%", "height": "auto"})),
-                            ],
-                            className="shadow-sm mb-3 cc-card",
-                        ),
-                        dbc.Card(
-                            [
-                                dbc.CardHeader("📊 Spoilage Risk Breakdown & Ambient Forecast (Matplotlib)", className="fw-bold cc-card-header"),
-                                dbc.CardBody(html.Img(id="chart-risk-ambient", style={"width": "100%", "height": "auto"})),
-                            ],
-                            className="shadow-sm mb-3 cc-card",
-                        ),
-                        dbc.Card(
-                            [
-                                dbc.CardHeader("🔋 What-If Thermal Holdover Projection (Matplotlib)", className="fw-bold cc-card-header"),
-                                dbc.CardBody(html.Img(id="chart-holdover", style={"width": "100%", "height": "auto"})),
-                            ],
-                            className="shadow-sm mb-3 cc-card",
-                        ),
-                        dbc.Card(
-                            [
-                                dbc.CardHeader("🏥 Storage Unit Risk Summary Table", className="fw-bold cc-card-header"),
-                                dbc.CardBody(id="room-summary-table"),
-                            ],
-                            className="shadow-sm mb-3 cc-card",
-                        ),
-                    ],
-                    lg=8,
-                ),
-            ]
-        ),
-    ],
-    fluid=True,
-    className="cc-page-container",
-)
+def main() -> None:
+    _init_session_state()
+    dark_mode = st.session_state["theme_mode"] == "dark"
+    _inject_theme_css(dark_mode)
 
-
-app.clientside_callback(
-    """
-    function(theme) {
-        const mode = (theme === "dark") ? "dark" : "light";
-        document.documentElement.setAttribute("data-bs-theme", mode);
-        return mode;
-    }
-    """,
-    Output("theme-sync-sink", "children"),
-    Input("theme-store", "data"),
-)
-
-
-@app.callback(
-    Output("theme-store", "data"),
-    Output("btn-theme-toggle", "children"),
-    Output("btn-theme-toggle", "color"),
-    Input("btn-theme-toggle", "n_clicks"),
-    State("theme-store", "data"),
-)
-def toggle_theme(n_clicks: int | None, current_theme: str | None):
-    """Toggle between Light Mode (Sun) and Dark Mode (Moon)."""
-    theme = current_theme if current_theme in ("light", "dark") else "light"
-    if n_clicks:
-        theme = "dark" if theme == "light" else "light"
-
-    if theme == "dark":
-        return "dark", "☀️ / 🌙 Light", "dark"
-    return "light", "☀️ / 🌙 Dark", "light"
-
-
-@app.callback(
-    Output("user-guide-modal", "is_open"),
-    Output("user-guide-markdown", "children"),
-    Input("btn-open-guide", "n_clicks"),
-    Input("btn-close-guide", "n_clicks"),
-    State("user-guide-modal", "is_open"),
-    prevent_initial_call=True,
-)
-def toggle_user_guide(_open_clicks, _close_clicks, is_open: bool):
-    """Open or close the simple-English User Guide modal and refresh USER_GUIDE.md."""
-    if ctx.triggered_id == "btn-open-guide":
-        return True, _read_user_guide_markdown()
-    if ctx.triggered_id == "btn-close-guide":
-        return False, no_update
-    return bool(is_open), no_update
-
-
-@app.callback(
-    Output("raw-csv-store", "data"),
-    Output("upload-feedback", "children"),
-    Input("upload-csv", "contents"),
-    Input("btn-reset-csv", "n_clicks"),
-    State("upload-csv", "filename"),
-    prevent_initial_call=True,
-)
-def handle_csv_upload(contents: str | None, _reset_clicks: int | None, filename: str | None):
-    """Handle custom CSV upload or reset to the default repository dataset."""
-    trigger = ctx.triggered_id
-    if trigger == "btn-reset-csv":
-        return None, dbc.Badge("Reverted to default cooling_logs.csv", color="secondary")
-
-    if not contents or "," not in contents:
-        return no_update, dbc.Alert("Invalid file payload.", color="danger", className="py-1 px-2 mb-0")
-
-    try:
-        _, b64_content = contents.split(",", 1)
-        return (
-            {"filename": filename or "custom_upload.csv", "csv_bytes_b64": b64_content},
-            dbc.Badge(f"Loaded: {filename or 'custom_upload.csv'}", color="primary"),
+    # Top Action Bar + Header Banner
+    head_left, head_right = st.columns([7, 5], vertical_alignment="center")
+    with head_left:
+        st.markdown(
+            """
+            <div class="cc-header-banner">
+                <div style="font-size:1.65rem;font-weight:800;line-height:1.2;">❄️ ColdChain Integrity Monitor</div>
+                <div style="font-size:0.88rem;opacity:0.85;margin-top:0.25rem;">
+                    CE-303 Complex Engineering Problem • Cold-Storage &amp; Medicine Fridge Cooling Guard
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-    except Exception as exc:  # noqa: BLE001
-        return no_update, dbc.Alert(f"Upload error: {exc}", color="danger", className="py-1 px-2 mb-0")
 
+    with head_right:
+        btn_col1, btn_col2, badge_col = st.columns([1.2, 1.2, 2.2], vertical_alignment="center")
+        with btn_col1:
+            toggle_label = "☀️ / 🌙 Light" if dark_mode else "☀️ / 🌙 Dark"
+            if st.button(toggle_label, key="btn_theme_toggle", width="stretch", help="Switch between Light Mode (Sun) and Dark Mode (Moon)"):
+                st.session_state["theme_mode"] = "light" if dark_mode else "dark"
+                st.rerun()
+        with btn_col2:
+            if st.button("❓ User Guide", key="btn_user_guide", width="stretch"):
+                _show_user_guide_dialog()
+        header_badge_slot = badge_col.empty()
 
-@app.callback(
-    Output("min-temp-slider", "value"),
-    Output("max-temp-slider", "value"),
-    Input("profile-dropdown", "value"),
-    prevent_initial_call=True,
-)
-def sync_profile_thresholds(profile_name: str):
-    """Update safe min/max sliders when the user selects a storage preset."""
-    preset = STORAGE_PROFILES.get(profile_name, STORAGE_PROFILES["Vaccines (2–8 °C)"])
-    return preset["min_temp"], preset["max_temp"]
+    # Top Row: (a) Data Health Box & (c) Custom CSV Upload / Report Export
+    top_left, top_right = st.columns([7, 5], gap="medium")
+    with top_left:
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>🩺 Data Health Box (Regex + Pandas + API Status)</div>", unsafe_allow_html=True)
+            data_health_slot = st.empty()
 
+    with top_right:
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>📂 Custom CSV Test Upload & Report Export</div>", unsafe_allow_html=True)
+            uploaded_file = st.file_uploader(
+                "Drag & drop a test CSV file or click Browse",
+                type=["csv"],
+                key=f"csv_uploader_{st.session_state['uploader_key']}",
+            )
+            dl_col1, dl_col2, reset_col = st.columns(3)
+            download_csv_slot = dl_col1.empty()
+            download_txt_slot = dl_col2.empty()
+            with reset_col:
+                if st.button("Reset Default CSV", width="stretch"):
+                    st.session_state["uploader_key"] += 1
+                    st.rerun()
 
-@app.callback(
-    Output("room-filter-dropdown", "options"),
-    Output("room-filter-dropdown", "value"),
-    Input("raw-csv-store", "data"),
-)
-def sync_room_options(raw_store: dict[str, Any] | None):
-    """Populate available valid room IDs whenever the active CSV changes."""
-    df, _, _ = _load_source_dataframe(raw_store)
-    if df.empty:
-        return [], []
-    rooms = sorted(df["room_id"].unique().tolist())
-    return [{"label": r, "value": r} for r in rooms], rooms
+    # KPI Row Placeholders
+    kpi_cols = st.columns(4, gap="medium")
+    kpi_slots = [col.empty() for col in kpi_cols]
 
+    # Load & Clean CSV Data
+    df, audit, source_name = _load_active_dataset(uploaded_file)
 
-@app.callback(
-    Output("header-weather-badge", "children"),
-    Output("data-health-body", "children"),
-    Output("kpi-risk-val", "children"),
-    Output("kpi-risk-sub", "children"),
-    Output("kpi-exc-val", "children"),
-    Output("kpi-exc-sub", "children"),
-    Output("kpi-temp-val", "children"),
-    Output("kpi-temp-sub", "children"),
-    Output("kpi-ops-val", "children"),
-    Output("kpi-ops-sub", "children"),
-    Output("whatif-summary-box", "children"),
-    Output("chart-telemetry", "src"),
-    Output("chart-risk-ambient", "src"),
-    Output("chart-holdover", "src"),
-    Output("room-summary-table", "children"),
-    Input("raw-csv-store", "data"),
-    Input("profile-dropdown", "value"),
-    Input("min-temp-slider", "value"),
-    Input("max-temp-slider", "value"),
-    Input("room-filter-dropdown", "value"),
-    Input("city-dropdown", "value"),
-    Input("offline-toggle", "value"),
-    Input("use-live-ambient-switch", "value"),
-    Input("manual-ambient-slider", "value"),
-    Input("outage-hours-slider", "value"),
-    Input("insulation-slider", "value"),
-    Input("backup-hours-slider", "value"),
-    Input("doors-rate-slider", "value"),
-    Input("theme-store", "data"),
-)
-def update_dashboard(
-    raw_store,
-    profile_name,
-    min_temp,
-    max_temp,
-    selected_rooms,
-    city,
-    force_offline,
-    use_live_ambient,
-    manual_ambient,
-    outage_hours,
-    insulation_mult,
-    backup_hours,
-    doors_rate,
-    theme_mode,
-):
-    """Run cleaning, Open-Meteo weather fetch, NumPy analytics, What-If simulation, and Matplotlib plots."""
-    min_t = float(min_temp if min_temp is not None else 2.0)
-    max_t = float(max_temp if max_temp is not None else 8.0)
+    # Main 2-Column Layout: Left Controls (4/12) & Right Charts (8/12)
+    left_col, right_col = st.columns([4, 8], gap="medium")
+
+    with left_col:
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>⚙️ Cold-Storage Profile & Live Weather</div>", unsafe_allow_html=True)
+            profile_name = st.selectbox(
+                "Storage Preset",
+                options=list(STORAGE_PROFILES.keys()),
+                key="profile_select",
+                on_change=_sync_profile_limits,
+            )
+            min_temp = st.slider(
+                "Min Safe Temp (°C)",
+                min_value=-30.0,
+                max_value=15.0,
+                step=0.5,
+                key="min_temp_slider",
+            )
+            max_temp = st.slider(
+                "Max Safe Temp (°C)",
+                min_value=-25.0,
+                max_value=25.0,
+                step=0.5,
+                key="max_temp_slider",
+            )
+            available_rooms = sorted(df["room_id"].unique().tolist()) if not df.empty else []
+            selected_rooms = st.multiselect(
+                "Filter Storage Units",
+                options=available_rooms,
+                default=available_rooms,
+                placeholder="All valid units",
+            )
+            city = st.selectbox(
+                "Pakistani City (Open-Meteo API)",
+                options=list(PAKISTANI_CITIES.keys()),
+                key="city_select",
+            )
+            force_offline = st.toggle(
+                "Simulate Offline Mode (Use Local Cache)",
+                key="offline_toggle",
+            )
+
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>🧮 What-If Thermal Holdover Calculator</div>", unsafe_allow_html=True)
+            use_live_ambient = st.toggle(
+                "Use Live/Cached City Ambient Temp",
+                key="use_live_ambient",
+            )
+            manual_ambient = st.slider(
+                "Manual Ambient Override (°C)",
+                min_value=10,
+                max_value=50,
+                step=1,
+                key="manual_ambient",
+            )
+            outage_hours = st.slider(
+                "Power Outage Duration (Hours)",
+                min_value=1.0,
+                max_value=24.0,
+                step=0.5,
+                key="outage_hours",
+            )
+            insulation_mult = st.slider(
+                "Insulation R-Value Upgrade (Multiplier)",
+                min_value=1.0,
+                max_value=3.0,
+                step=0.1,
+                key="insulation_mult",
+            )
+            backup_hours = st.slider(
+                "Battery / PCM Backup Holdover (Hours)",
+                min_value=0.0,
+                max_value=12.0,
+                step=0.5,
+                key="backup_hours",
+            )
+            doors_rate = st.slider(
+                "Door Openings / Hour During Outage",
+                min_value=0.0,
+                max_value=4.0,
+                step=0.25,
+                key="doors_rate",
+            )
+            whatif_result_slot = st.empty()
+
+    # Core Analytics & Weather Fetch
+    min_t = float(min_temp)
+    max_t = float(max_temp)
     if min_t >= max_t:
         max_t = min_t + 0.5
 
-    weather = fetch_city_weather(city=city or "Bahawalpur", force_offline=bool(force_offline))
-    df, audit, source_name = _load_source_dataframe(raw_store)
+    weather = fetch_city_weather(city=city, force_offline=bool(force_offline))
 
-    # Filter rooms if user selected specific units
     active_df = df.copy()
     if selected_rooms and not active_df.empty:
         filtered = active_df[active_df["room_id"].isin(selected_rooms)]
@@ -587,9 +441,12 @@ def update_dashboard(
     room_summary = analysis["room_summary"]
     enriched_df = analysis["enriched_df"]
 
-    # Determine initial temp & ambient temp for What-If simulation
     preset_t0 = STORAGE_PROFILES.get(profile_name, {}).get("default_t0", (min_t + max_t) / 2.0)
-    initial_temp = float(overall["mean_temp_c"]) if not active_df.empty and min_t <= overall["mean_temp_c"] <= max_t else float(preset_t0)
+    initial_temp = (
+        float(overall["mean_temp_c"])
+        if not active_df.empty and min_t <= overall["mean_temp_c"] <= max_t
+        else float(preset_t0)
+    )
     ambient_temp = float(weather["current_temp_c"]) if use_live_ambient else float(manual_ambient)
 
     sim = simulate_thermal_holdover(
@@ -602,230 +459,164 @@ def update_dashboard(
         doors_per_hour=float(doors_rate),
     )
 
-    # Header weather badge
-    badge_color = "success" if weather.get("is_live") else "warning"
-    header_badge = html.Div(
-        [
-            dbc.Badge(
-                f"{weather['source']} • {weather['city']}: {weather['current_temp_c']} °C ({weather['current_humidity_pct']}% RH)",
-                color=badge_color,
-                className="p-2 fs-6",
-            ),
-        ]
+    # Populate Header Weather Badge
+    badge_bg = "#198754" if weather.get("is_live") else "#f0ad4e"
+    badge_fg = "#ffffff" if weather.get("is_live") else "#212529"
+    header_badge_slot.markdown(
+        f"<div class='cc-pill' style='background:{badge_bg};color:{badge_fg};width:100%;padding:0.5rem 0.7rem;'>"
+        f"{html.escape(str(weather['source']))} • {html.escape(str(weather['city']))}: "
+        f"{weather['current_temp_c']} °C ({weather['current_humidity_pct']}% RH)"
+        "</div>",
+        unsafe_allow_html=True,
     )
 
-    # Data Health Box
-    health_items = [
-        dbc.Row(
-            [
-                dbc.Col(html.Div([html.Small("Active File: ", className="text-muted"), html.Strong(source_name)]), md=6),
-                dbc.Col(
-                    html.Div(
-                        [
-                            html.Small("Weather Feed: ", className="text-muted"),
-                            dbc.Badge(weather["source"], color=badge_color, className="me-1"),
-                            html.Small(weather.get("note", ""), className="text-muted"),
-                        ]
-                    ),
-                    md=6,
-                ),
-            ],
-            className="mb-2",
-        ),
-        dbc.Row(
-            [
-                dbc.Col(dbc.Badge(f"Loaded: {audit['total_rows']} rows", color="dark", className="w-100 py-2"), xs=6, sm=4, md=2, className="mb-1"),
-                dbc.Col(dbc.Badge(f"Clean: {audit['clean_rows']}", color="success", className="w-100 py-2"), xs=6, sm=4, md=2, className="mb-1"),
-                dbc.Col(dbc.Badge(f"Regex Rejected: {audit['regex_rejected']}", color="danger", className="w-100 py-2"), xs=6, sm=4, md=2, className="mb-1"),
-                dbc.Col(dbc.Badge(f"Duplicates: {audit['duplicates_removed']}", color="warning", className="w-100 py-2 text-dark"), xs=6, sm=4, md=2, className="mb-1"),
-                dbc.Col(dbc.Badge(f"Spikes: {audit['spikes_filtered']}", color="info", className="w-100 py-2 text-dark"), xs=6, sm=4, md=2, className="mb-1"),
-                dbc.Col(dbc.Badge(f"Repaired NaNs: {audit['missing_fixed']}", color="secondary", className="w-100 py-2"), xs=6, sm=4, md=2, className="mb-1"),
-            ]
-        ),
-    ]
-    if audit.get("error"):
-        health_items.append(dbc.Alert(f"CSV Warning: {audit['error']}", color="danger", className="mt-2 mb-0 py-2"))
-    data_health_body = html.Div(health_items)
-
-    # KPI Values
-    risk_val = f"{overall['overall_risk_score']:.1f} / 100"
-    risk_sub = dbc.Badge(overall["risk_label"], color=overall["risk_color"])
-    exc_val = f"{overall['total_excursion_minutes']:.0f} min"
-    exc_sub = f"Heat: {overall['heat_excursions']} pts • Freeze: {overall['freeze_excursions']} pts"
-    temp_val = f"{overall['mean_temp_c']:.1f} °C"
-    temp_sub = f"Range: {overall['min_temp_c']:.1f} to {overall['max_temp_c']:.1f} °C (Limit {min_t:.1f}–{max_t:.1f})"
-    ops_val = f"{overall['compressor_off_minutes']:.0f}m / {overall['total_door_opens']}"
-    ops_sub = "Compressor OFF mins / Door events"
-
-    # What-If summary box
-    base_b = f"{sim['baseline_breach_hr']:.1f} h" if sim["baseline_breach_hr"] is not None else "No breach"
-    upg_b = f"{sim['upgraded_breach_hr']:.1f} h" if sim["upgraded_breach_hr"] is not None else "No breach"
-    alert_color = "success" if "PASS" in sim["advice"] or "minimal" in sim["advice"] else "danger"
-    whatif_box = html.Div(
-        [
-            dbc.Row(
-                [
-                    dbc.Col(html.Div([html.Small("Baseline Breach", className="text-muted d-block"), html.Strong(base_b)]), width=4),
-                    dbc.Col(html.Div([html.Small("Upgraded Breach", className="text-muted d-block"), html.Strong(upg_b)]), width=4),
-                    dbc.Col(
-                        html.Div([html.Small("Holdover Gain", className="text-muted d-block"), html.Strong(f"+{sim['holdover_gain_hr']:.1f} h")]),
-                        width=4,
-                    ),
-                ],
-                className="text-center rounded py-2 mb-2 cc-subbox",
-            ),
-            dbc.Alert(sim["advice"], color=alert_color, className="mb-0 py-2 small"),
-        ]
+    # Populate Data Health Box
+    note_html = f" <span style='opacity:0.75;font-size:0.82rem;'>{html.escape(str(weather.get('note', '')))}</span>" if weather.get("note") else ""
+    error_html = (
+        f"<div style='margin-top:0.65rem;padding:0.55rem 0.75rem;border-radius:6px;background:#f8d7da;color:#842029;font-weight:600;'>"
+        f"CSV Warning: {html.escape(str(audit['error']))}</div>"
+        if audit.get("error")
+        else ""
+    )
+    data_health_slot.markdown(
+        f"""
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;font-size:0.9rem;">
+            <div><span style="opacity:0.75;">Active File:</span> <strong>{html.escape(source_name)}</strong></div>
+            <div><span style="opacity:0.75;">Weather Feed:</span>
+                <span class="cc-pill" style="background:{badge_bg};color:{badge_fg};padding:0.15rem 0.5rem;">{html.escape(str(weather['source']))}</span>
+                {note_html}
+            </div>
+        </div>
+        <div class="cc-pill-grid">
+            <div class="cc-pill" style="background:#343a40;">Loaded: {audit['total_rows']}</div>
+            <div class="cc-pill" style="background:#198754;">Clean: {audit['clean_rows']}</div>
+            <div class="cc-pill" style="background:#dc3545;">Regex Rejected: {audit['regex_rejected']}</div>
+            <div class="cc-pill" style="background:#ffc107;color:#212529;">Duplicates: {audit['duplicates_removed']}</div>
+            <div class="cc-pill" style="background:#0dcaf0;color:#212529;">Spikes: {audit['spikes_filtered']}</div>
+            <div class="cc-pill" style="background:#6c757d;">Repaired NaNs: {audit['missing_fixed']}</div>
+        </div>
+        {error_html}
+        """,
+        unsafe_allow_html=True,
     )
 
-    # Matplotlib Charts (theme-aware)
-    dark_mode = theme_mode == "dark"
-    img_telemetry = plot_telemetry_timeline(
-        enriched_df,
-        min_temp=min_t,
-        max_temp=max_t,
-        selected_rooms=selected_rooms,
-        dark_mode=dark_mode,
-    )
-    img_risk_ambient = plot_risk_and_ambient(room_summary, weather, dark_mode=dark_mode)
-    img_holdover = plot_holdover_simulation(sim, dark_mode=dark_mode)
-
-    # Room Summary Table
-    if room_summary.empty:
-        table_node = dbc.Alert("No valid room records to tabulate.", color="secondary", className="mb-0")
-    else:
-        header = html.Thead(
-            html.Tr(
-                [
-                    html.Th("Unit"),
-                    html.Th("Readings"),
-                    html.Th("Avg (°C)"),
-                    html.Th("Min / Max (°C)"),
-                    html.Th("Excursion (min)"),
-                    html.Th("Doors"),
-                    html.Th("Risk Score"),
-                    html.Th("Status"),
-                ]
-            )
-        )
-        rows_ui = [
-            html.Tr(
-                [
-                    html.Td(html.Strong(row["room_id"])),
-                    html.Td(int(row["readings"])),
-                    html.Td(f"{row['avg_temp_c']:.2f}"),
-                    html.Td(f"{row['min_temp_c']:.1f} / {row['max_temp_c']:.1f}"),
-                    html.Td(f"{row['excursion_minutes']:.0f}"),
-                    html.Td(int(row["door_opens"])),
-                    html.Td(f"{row['risk_score']:.1f}"),
-                    html.Td(dbc.Badge(row["status"], color=row["status_color"])),
-                ]
-            )
-            for _, row in room_summary.iterrows()
-        ]
-        table_node = dbc.Table([header, html.Tbody(rows_ui)], bordered=True, hover=True, responsive=True, size="sm", className="mb-0")
-
-    return (
-        header_badge,
-        data_health_body,
-        risk_val,
-        risk_sub,
-        exc_val,
-        exc_sub,
-        temp_val,
-        temp_sub,
-        ops_val,
-        ops_sub,
-        whatif_box,
-        img_telemetry,
-        img_risk_ambient,
-        img_holdover,
-        table_node,
-    )
-
-
-@app.callback(
-    Output("download-clean-csv", "data"),
-    Input("btn-download-csv", "n_clicks"),
-    State("raw-csv-store", "data"),
-    prevent_initial_call=True,
-)
-def export_clean_csv(_n_clicks: int, raw_store: dict[str, Any] | None):
-    """Download the Regex + Pandas cleaned dataset as CSV."""
-    df, _, _ = _load_source_dataframe(raw_store)
-    csv_text = build_clean_csv_string(df)
-    return {"content": csv_text, "filename": "cleaned_cooling_logs.csv"}
-
-
-@app.callback(
-    Output("download-summary-txt", "data"),
-    Input("btn-download-txt", "n_clicks"),
-    State("raw-csv-store", "data"),
-    State("profile-dropdown", "value"),
-    State("min-temp-slider", "value"),
-    State("max-temp-slider", "value"),
-    State("city-dropdown", "value"),
-    State("offline-toggle", "value"),
-    State("use-live-ambient-switch", "value"),
-    State("manual-ambient-slider", "value"),
-    State("outage-hours-slider", "value"),
-    State("insulation-slider", "value"),
-    State("backup-hours-slider", "value"),
-    State("doors-rate-slider", "value"),
-    prevent_initial_call=True,
-)
-def export_summary_report(
-    _n_clicks,
-    raw_store,
-    profile_name,
-    min_temp,
-    max_temp,
-    city,
-    force_offline,
-    use_live_ambient,
-    manual_ambient,
-    outage_hours,
-    insulation_mult,
-    backup_hours,
-    doors_rate,
-):
-    """Download a plain-text cold-chain integrity and What-If engineering report."""
-    min_t = float(min_temp if min_temp is not None else 2.0)
-    max_t = float(max_temp if max_temp is not None else 8.0)
-    if min_t >= max_t:
-        max_t = min_t + 0.5
-
-    df, audit, _ = _load_source_dataframe(raw_store)
-    weather = fetch_city_weather(city=city or "Bahawalpur", force_offline=bool(force_offline))
-    analysis = analyze_cooling_logs(df, min_temp=min_t, max_temp=max_t)
-    overall = analysis["overall"]
-
-    preset_t0 = STORAGE_PROFILES.get(profile_name, {}).get("default_t0", (min_t + max_t) / 2.0)
-    initial_temp = float(overall["mean_temp_c"]) if not df.empty and min_t <= overall["mean_temp_c"] <= max_t else float(preset_t0)
-    ambient_temp = float(weather["current_temp_c"]) if use_live_ambient else float(manual_ambient)
-
-    sim = simulate_thermal_holdover(
-        initial_temp_c=initial_temp,
-        ambient_temp_c=ambient_temp,
-        max_safe_temp_c=max_t,
-        outage_hours=float(outage_hours),
-        insulation_multiplier=float(insulation_mult),
-        backup_holdover_hours=float(backup_hours),
-        doors_per_hour=float(doors_rate),
-    )
-
-    report_text = build_text_report(
+    # Populate Download Buttons (Clean CSV & TXT Summary Report)
+    clean_csv_text = build_clean_csv_string(df)
+    report_txt = build_text_report(
         audit=audit,
         analysis=analysis,
         weather_data=weather,
         sim_result=sim,
-        profile_name=profile_name or "Custom",
+        profile_name=profile_name,
         min_temp=min_t,
         max_temp=max_t,
     )
-    return {"content": report_text, "filename": "coldchain_integrity_report.txt"}
+    download_csv_slot.download_button(
+        "Download Clean CSV",
+        data=clean_csv_text,
+        file_name="cleaned_cooling_logs.csv",
+        mime="text/csv",
+        width="stretch",
+    )
+    download_txt_slot.download_button(
+        "Download Summary (.txt)",
+        data=report_txt,
+        file_name="coldchain_integrity_report.txt",
+        mime="text/plain",
+        width="stretch",
+    )
+
+    # Populate 4 KPI Summary Cards
+    risk_color_hex = _badge_color_hex(str(overall["risk_color"]))
+    risk_txt_col = "#212529" if overall["risk_color"] == "warning" else "#ffffff"
+    kpi_cards = [
+        (
+            "Overall Spoilage Risk",
+            f"{overall['overall_risk_score']:.1f} / 100",
+            "#dc3545",
+            f"<span class='cc-pill' style='background:{risk_color_hex};color:{risk_txt_col};padding:0.15rem 0.55rem;'>{overall['risk_label']}</span>",
+        ),
+        (
+            "Total Excursion Time",
+            f"{overall['total_excursion_minutes']:.0f} min",
+            "#f0ad4e",
+            f"Heat: {overall['heat_excursions']} pts • Freeze: {overall['freeze_excursions']} pts",
+        ),
+        (
+            "Chamber Temperature",
+            f"{overall['mean_temp_c']:.1f} °C",
+            "#0d6efd",
+            f"Range: {overall['min_temp_c']:.1f} to {overall['max_temp_c']:.1f} °C (Limit {min_t:.1f}–{max_t:.1f})",
+        ),
+        (
+            "Outages & Door Events",
+            f"{overall['compressor_off_minutes']:.0f}m / {overall['total_door_opens']}",
+            "#0dcaf0",
+            "Compressor OFF mins / Door events",
+        ),
+    ]
+    for slot, (title, val, accent_hex, sub_html) in zip(kpi_slots, kpi_cards):
+        slot.markdown(
+            f"""
+            <div class="cc-kpi-box">
+                <div class="cc-kpi-label">{title}</div>
+                <div class="cc-kpi-value" style="color:{accent_hex};">{val}</div>
+                <div class="cc-kpi-sub">{sub_html}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # Populate What-If Result Box
+    base_b = f"{sim['baseline_breach_hr']:.1f} h" if sim["baseline_breach_hr"] is not None else "No breach"
+    upg_b = f"{sim['upgraded_breach_hr']:.1f} h" if sim["upgraded_breach_hr"] is not None else "No breach"
+    is_pass = "PASS" in sim["advice"] or "minimal" in sim["advice"]
+    advice_bg = "#d1e7dd" if is_pass else "#f8d7da"
+    advice_fg = "#0f5132" if is_pass else "#842029"
+    whatif_result_slot.markdown(
+        f"""
+        <div class="cc-whatif-grid">
+            <div><small style="opacity:0.75;display:block;">Baseline Breach</small><strong>{base_b}</strong></div>
+            <div><small style="opacity:0.75;display:block;">Upgraded Breach</small><strong>{upg_b}</strong></div>
+            <div><small style="opacity:0.75;display:block;">Holdover Gain</small><strong>+{sim['holdover_gain_hr']:.1f} h</strong></div>
+        </div>
+        <div style="padding:0.65rem 0.8rem;border-radius:7px;background:{advice_bg};color:{advice_fg};font-size:0.86rem;font-weight:600;">
+            {html.escape(str(sim['advice']))}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Right Column: 3 Matplotlib Engineering Charts + Unit Breakdown Table
+    with right_col:
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>📈 Telemetry Timeline & Threshold Excursions (Matplotlib)</div>", unsafe_allow_html=True)
+            fig_telemetry = plot_telemetry_timeline(
+                enriched_df,
+                min_temp=min_t,
+                max_temp=max_t,
+                selected_rooms=selected_rooms,
+                dark_mode=dark_mode,
+            )
+            st.pyplot(fig_telemetry, width="stretch")
+
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>📊 Spoilage Risk Breakdown & Ambient Forecast (Matplotlib)</div>", unsafe_allow_html=True)
+            fig_risk_ambient = plot_risk_and_ambient(room_summary, weather, dark_mode=dark_mode)
+            st.pyplot(fig_risk_ambient, width="stretch")
+
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>🔋 What-If Thermal Holdover Projection (Matplotlib)</div>", unsafe_allow_html=True)
+            fig_holdover = plot_holdover_simulation(sim, dark_mode=dark_mode)
+            st.pyplot(fig_holdover, width="stretch")
+
+        with st.container(border=True):
+            st.markdown("<div class='cc-card-title'>🏥 Storage Unit Risk Summary Table</div>", unsafe_allow_html=True)
+            if room_summary.empty:
+                st.info("No valid room records to tabulate.")
+            else:
+                st.markdown(_render_room_table_html(room_summary), unsafe_allow_html=True)
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 8050))
-    app.run(host="0.0.0.0", port=port, debug=False)
+    main()

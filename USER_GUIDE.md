@@ -20,11 +20,10 @@ This app helps you:
 1. Open the project folder on your computer.
 2. Run this command in the terminal:
    ```bash
-   python app.py
+   streamlit run app.py
    ```
-3. Open your web browser (Chrome, Edge, etc.) and go to:
-   `http://127.0.0.1:8050`
-   *(If you are using the online link on Hugging Face Spaces, just open that web link directly—nothing to install!)*
+3. Your web browser will open automatically (or go to `http://localhost:8501`).
+   *(If you are using the online link on Streamlit Community Cloud, just open that web link directly—nothing to install!)*
 
 ---
 
@@ -35,7 +34,7 @@ At the very top of the page, you will see three helpful items on the right:
 - **☀️ / 🌙 Dark / Light Button:**  
   - Notice the **small Sun (☀️) and Moon (🌙)** inside this button.
   - Click it anytime to switch between **Light Mode** (bright white background, best in daylight) and **Dark Mode** (dark background, softer on your eyes at night).
-  - Both the screen **and all charts** change colors automatically, and the app remembers your choice!
+  - Both the screen **and all charts** change colors automatically!
 - **❓ User Guide Button:**  
   - Click this anytime to open this easy guide right inside the app.
 - **Green / Yellow Weather Pill:**  
@@ -59,13 +58,13 @@ Real fridge sensor files often have mistakes (blank spaces, repeated lines, or c
 
 ## 5. Uploading Your Own File & Downloading Reports (Top Right)
 
-- **Upload Box (`Drag & drop a test CSV file or Click to Browse`):**  
+- **Upload Box (`Drag & drop a test CSV file or click Browse`):**  
   Click here to pick your own `.csv` temperature log from your computer. Even if your file has mistakes or missing columns, the app will **not crash**—it will either clean it or show a clear warning message.
-- **Download Clean CSV (Green Button):**  
+- **Download Clean CSV:**  
   Downloads a fresh, clean `.csv` file with all errors removed.
-- **Download Summary (.txt) (Blue Button):**  
+- **Download Summary (.txt):**  
   Downloads a neat text report summarizing the risk score, danger periods, and power-outage advice—ready to share or print.
-- **Reset Default CSV (Grey Button):**  
+- **Reset Default CSV:**  
   Switches back to the built-in sample dataset (`data/cooling_logs.csv`).
 
 ---

@@ -1,26 +1,15 @@
-"""Thread-safe Matplotlib engineering chart builders rendered to base64 PNGs for Dash."""
+"""Thread-safe Matplotlib engineering chart builders for Streamlit."""
 
 from __future__ import annotations
 
-import base64
-import io
 from typing import Any
 
 import matplotlib.dates as mdates
 import numpy as np
 import pandas as pd
-from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 PALETTE = ["#0d6efd", "#6f42c1", "#0dcaf0", "#fd7e14", "#20c997", "#d63384"]
-
-
-def _fig_to_base64(fig: Figure) -> str:
-    """Render a Matplotlib Figure to a base64-encoded PNG data URI."""
-    buf = io.BytesIO()
-    FigureCanvasAgg(fig).print_png(buf)
-    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
-    return f"data:image/png;base64,{encoded}"
 
 
 def _apply_chart_theme(fig: Figure, axes: list[Any], dark_mode: bool) -> None:
@@ -50,8 +39,8 @@ def _apply_chart_theme(fig: Figure, axes: list[Any], dark_mode: bool) -> None:
                 text.set_color(fg)
 
 
-def _empty_chart(title: str, message: str, dark_mode: bool = False) -> str:
-    """Return a clean placeholder Matplotlib PNG when no data is available."""
+def _empty_chart(title: str, message: str, dark_mode: bool = False) -> Figure:
+    """Return a clean placeholder Matplotlib Figure when no data is available."""
     fig = Figure(figsize=(10, 4), dpi=130)
     ax = fig.add_subplot(111)
     msg_color = "#adb5bd" if dark_mode else "#6c757d"
@@ -60,7 +49,7 @@ def _empty_chart(title: str, message: str, dark_mode: bool = False) -> str:
     ax.axis("off")
     _apply_chart_theme(fig, [ax], dark_mode)
     fig.tight_layout()
-    return _fig_to_base64(fig)
+    return fig
 
 
 def plot_telemetry_timeline(
@@ -69,7 +58,7 @@ def plot_telemetry_timeline(
     max_temp: float,
     selected_rooms: list[str] | None = None,
     dark_mode: bool = False,
-) -> str:
+) -> Figure:
     """Plot multi-room temperature & humidity telemetry with safe threshold bands."""
     if enriched_df is None or enriched_df.empty:
         return _empty_chart("Cooling Telemetry Timeline", "No valid cooling records to display.", dark_mode=dark_mode)
@@ -84,7 +73,6 @@ def plot_telemetry_timeline(
     ax_temp = fig.add_subplot(211)
     ax_hum = fig.add_subplot(212, sharex=ax_temp)
 
-    # Safe operating band & limit lines
     ax_temp.axhspan(min_temp, max_temp, color="#198754", alpha=0.12, label=f"Safe Zone ({min_temp:.1f}–{max_temp:.1f} °C)")
     ax_temp.axhline(max_temp, color="#dc3545", linestyle="--", linewidth=1.3, label=f"Upper Limit ({max_temp:.1f} °C)")
     ax_temp.axhline(min_temp, color="#0d6efd", linestyle="--", linewidth=1.3, label=f"Lower Limit ({min_temp:.1f} °C)")
@@ -137,7 +125,6 @@ def plot_telemetry_timeline(
 
         ax_hum.plot(r_df["timestamp"], r_df["humidity_pct"], color=color, linewidth=1.3, alpha=0.85, label=room)
 
-    # Highlight compressor OFF timestamps on humidity/status subplot
     comp_off = df[df["compressor_status"] == "OFF"]
     if not comp_off.empty:
         for ts in comp_off["timestamp"].unique():
@@ -146,27 +133,25 @@ def plot_telemetry_timeline(
 
     ax_temp.set_title("Multi-Room Internal Temperature & Excursion Timeline", fontsize=12, fontweight="bold")
     ax_temp.set_ylabel("Temp (°C)", fontsize=10)
-    ax_temp.grid(True, linestyle="--", alpha=0.35)
     ax_temp.legend(loc="upper left", fontsize=8, ncol=3, framealpha=0.9)
 
     ax_hum.set_title("Relative Humidity & Compressor Outage Windows", fontsize=11, fontweight="bold")
     ax_hum.set_ylabel("Humidity (%)", fontsize=10)
     ax_hum.set_xlabel("Timestamp", fontsize=10)
     ax_hum.set_ylim(0, 105)
-    ax_hum.grid(True, linestyle="--", alpha=0.35)
     ax_hum.legend(loc="upper left", fontsize=8, ncol=3, framealpha=0.9)
     ax_hum.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d %H:%M"))
     fig.autofmt_xdate(rotation=25)
     _apply_chart_theme(fig, [ax_temp, ax_hum], dark_mode)
     fig.tight_layout()
-    return _fig_to_base64(fig)
+    return fig
 
 
 def plot_risk_and_ambient(
     room_summary: pd.DataFrame,
     weather_data: dict[str, Any],
     dark_mode: bool = False,
-) -> str:
+) -> Figure:
     """Plot room spoilage risk breakdown alongside Open-Meteo city ambient forecast."""
     if room_summary is None or room_summary.empty:
         return _empty_chart("Spoilage Risk & Ambient Weather", "No room analytics available.", dark_mode=dark_mode)
@@ -175,7 +160,6 @@ def plot_risk_and_ambient(
     ax_risk = fig.add_subplot(121)
     ax_amb = fig.add_subplot(122)
 
-    # Left: Spoilage Risk Score horizontal bar chart
     ordered = room_summary.sort_values("risk_score", ascending=True)
     scores = ordered["risk_score"].to_numpy(dtype=float)
     rooms = ordered["room_id"].tolist()
@@ -202,7 +186,6 @@ def plot_risk_and_ambient(
             color=fg_text,
         )
 
-    # Right: Open-Meteo 24h ambient temperature curve
     hourly_temps = weather_data.get("hourly_temps", [])
     city = weather_data.get("city", "Bahawalpur")
     source = weather_data.get("source", "Offline Cache")
@@ -234,10 +217,10 @@ def plot_risk_and_ambient(
     _apply_chart_theme(fig, [ax_risk, ax_amb], dark_mode)
     ax_risk.grid(True, axis="x", linestyle="--", alpha=0.35)
     fig.tight_layout()
-    return _fig_to_base64(fig)
+    return fig
 
 
-def plot_holdover_simulation(sim: dict[str, Any], dark_mode: bool = False) -> str:
+def plot_holdover_simulation(sim: dict[str, Any], dark_mode: bool = False) -> Figure:
     """Plot baseline vs upgraded What-If thermal holdover curves during power outage."""
     t_hours = sim["t_hours"]
     temp_base = sim["temp_baseline"]
@@ -255,7 +238,6 @@ def plot_holdover_simulation(sim: dict[str, Any], dark_mode: bool = False) -> st
     ax.axhline(max_safe, color="#198754", linestyle="-.", linewidth=1.5, label=f"Safe Ceiling ({max_safe:.1f} °C)")
     ax.axvline(outage_hours, color=outage_color, linestyle=":", linewidth=1.6, label=f"Simulated Outage ({outage_hours:.1f} h)")
 
-    # Shade safe margin below ceiling
     y_min = float(min(np.min(temp_base), np.min(temp_upg), max_safe - 3.0)) - 1.0
     ax.axhspan(y_min, max_safe, color="#198754", alpha=0.08)
 
@@ -288,4 +270,4 @@ def plot_holdover_simulation(sim: dict[str, Any], dark_mode: bool = False) -> st
     ax.legend(loc="best", fontsize=8.5, framealpha=0.92)
     _apply_chart_theme(fig, [ax], dark_mode)
     fig.tight_layout()
-    return _fig_to_base64(fig)
+    return fig

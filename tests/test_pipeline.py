@@ -1,22 +1,33 @@
-"""Unit and edge-case tests for ColdChain Integrity Monitor."""
+"""Unit, edge-case, and Streamlit helper checks for ColdChain Integrity Monitor."""
 
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import requests
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 
-from app import app, toggle_theme, update_dashboard
+import app as st_app
+
 from src.analytics import analyze_cooling_logs, simulate_thermal_holdover
 from src.data_cleaning import load_and_clean_csv
 from src.plotting import plot_holdover_simulation, plot_risk_and_ambient, plot_telemetry_timeline
 from src.reporting import build_clean_csv_string, build_text_report
 from src.weather_client import fetch_city_weather
 
-DEFAULT_CSV = Path(__file__).resolve().parent.parent / "data" / "cooling_logs.csv"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_CSV = ROOT_DIR / "data" / "cooling_logs.csv"
+
+
+def _render_png_bytes(fig: Figure) -> bytes:
+    buf = io.BytesIO()
+    FigureCanvasAgg(fig).print_png(buf)
+    return buf.getvalue()
 
 
 class TestColdChainPipeline(unittest.TestCase):
@@ -45,14 +56,12 @@ class TestColdChainPipeline(unittest.TestCase):
     def test_offline_weather_fallback_and_cache_recovery(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             cache_file = Path(tmpdir) / "weather_cache.json"
-            # Simulated offline mode
             offline = fetch_city_weather("Lahore", force_offline=True, cache_path=cache_file)
             self.assertFalse(offline["is_live"])
             self.assertEqual(offline["source"], "Offline Cache")
             self.assertEqual(offline["city"], "Lahore")
             self.assertTrue(cache_file.exists())
 
-            # Network error automatic fallback via try/except
             with patch("src.weather_client.requests.get", side_effect=requests.ConnectionError("No Wi-Fi")):
                 fallback = fetch_city_weather("Bahawalpur", force_offline=False, cache_path=cache_file)
                 self.assertFalse(fallback["is_live"])
@@ -81,7 +90,6 @@ class TestColdChainPipeline(unittest.TestCase):
         self.assertGreater(sim["holdover_gain_hr"], 0.0)
         self.assertLess(sim["end_temp_upgraded"], sim["end_temp_baseline"])
 
-        # Extreme slider test: ambient below max limit -> no heat breach
         winter_sim = simulate_thermal_holdover(
             initial_temp_c=4.0,
             ambient_temp_c=6.0,
@@ -90,69 +98,50 @@ class TestColdChainPipeline(unittest.TestCase):
         )
         self.assertIsNone(winter_sim["baseline_breach_hr"])
 
-    def test_matplotlib_charts_and_reports_render(self):
+    def test_matplotlib_charts_and_reports_render_light_and_dark(self):
         df, audit = load_and_clean_csv(DEFAULT_CSV)
         analysis = analyze_cooling_logs(df, min_temp=2.0, max_temp=8.0)
         weather = fetch_city_weather("Bahawalpur", force_offline=True)
         sim = simulate_thermal_holdover(4.5, 36.0, 8.0)
 
-        png1 = plot_telemetry_timeline(analysis["enriched_df"], 2.0, 8.0)
-        png2 = plot_risk_and_ambient(analysis["room_summary"], weather)
-        png3 = plot_holdover_simulation(sim)
+        for dark_mode in (False, True):
+            fig1 = plot_telemetry_timeline(analysis["enriched_df"], 2.0, 8.0, dark_mode=dark_mode)
+            fig2 = plot_risk_and_ambient(analysis["room_summary"], weather, dark_mode=dark_mode)
+            fig3 = plot_holdover_simulation(sim, dark_mode=dark_mode)
 
-        for uri in (png1, png2, png3):
-            self.assertTrue(uri.startswith("data:image/png;base64,"))
-            self.assertGreater(len(uri), 1000)
+            for fig in (fig1, fig2, fig3):
+                self.assertIsInstance(fig, Figure)
+                png = _render_png_bytes(fig)
+                self.assertTrue(png.startswith(b"\x89PNG"))
+                self.assertGreater(len(png), 1000)
 
         csv_out = build_clean_csv_string(df)
         txt_out = build_text_report(audit, analysis, weather, sim, "Vaccines (2–8 °C)", 2.0, 8.0)
         self.assertIn("FRIDGE_01", csv_out)
         self.assertIn("COLDCHAIN INTEGRITY MONITOR", txt_out)
 
-    def test_dash_server_and_callback_execution(self):
-        # Verify Flask/Dash index serves HTTP 200 and main callback executes cleanly
-        client = app.server.test_client()
-        resp = client.get("/")
-        self.assertEqual(resp.status_code, 200)
+    def test_streamlit_app_module_and_helpers(self):
+        guide_md = st_app._read_user_guide_markdown()
+        self.assertIn("ColdChain Integrity Monitor", guide_md)
+        self.assertIn("☀️ / 🌙", guide_md)
 
-        outputs = update_dashboard(
-            raw_store=None,
-            profile_name="Vaccines (2–8 °C)",
-            min_temp=2.0,
-            max_temp=8.0,
-            selected_rooms=["FRIDGE_01", "FRIDGE_02"],
-            city="Bahawalpur",
-            force_offline=True,
-            use_live_ambient=True,
-            manual_ambient=38,
-            outage_hours=8.0,
-            insulation_mult=1.6,
-            backup_hours=3.0,
-            doors_rate=0.5,
-            theme_mode="dark",
-        )
-        self.assertEqual(len(outputs), 15)
-        self.assertTrue(outputs[11].startswith("data:image/png;base64,"))
-        self.assertTrue(outputs[12].startswith("data:image/png;base64,"))
-        self.assertTrue(outputs[13].startswith("data:image/png;base64,"))
+        df, audit, source_name = st_app._load_active_dataset(None)
+        self.assertEqual(audit["error"], "")
+        self.assertFalse(df.empty)
+        self.assertIn("cooling_logs.csv", source_name)
 
-    def test_theme_toggle_and_user_guide_files(self):
-        new_theme, label, color = toggle_theme(None, "light")
-        self.assertEqual(new_theme, "light")
-        self.assertIn("☀️", label)
-        self.assertIn("🌙", label)
-        self.assertEqual(color, "light")
+        analysis = analyze_cooling_logs(df, min_temp=2.0, max_temp=8.0)
+        table_html = st_app._render_room_table_html(analysis["room_summary"])
+        self.assertIn("<table class='cc-table'>", table_html)
+        self.assertIn("FRIDGE_01", table_html)
+        self.assertEqual(st_app._badge_color_hex("danger"), "#dc3545")
 
-        dark_theme, dark_label, dark_color = toggle_theme(1, "light")
-        self.assertEqual(dark_theme, "dark")
-        self.assertIn("☀️", dark_label)
-        self.assertIn("🌙", dark_label)
-        self.assertEqual(dark_color, "dark")
-
-        root = Path(__file__).resolve().parent.parent
-        self.assertTrue((root / "USER_GUIDE.md").exists())
-        self.assertTrue((root / "USER_GUIDE.ipynb").exists())
-        self.assertTrue((root / "assets" / "theme.css").exists())
+    def test_project_files_cleaned_up_for_streamlit(self):
+        self.assertTrue((ROOT_DIR / "USER_GUIDE.md").exists())
+        self.assertTrue((ROOT_DIR / "USER_GUIDE.ipynb").exists())
+        self.assertTrue((ROOT_DIR / ".streamlit" / "config.toml").exists())
+        self.assertFalse((ROOT_DIR / "Dockerfile").exists())
+        self.assertFalse((ROOT_DIR / "assets").exists())
 
 
 if __name__ == "__main__":
