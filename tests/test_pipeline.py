@@ -194,7 +194,7 @@ class TestColdChainPipeline(unittest.TestCase):
         table_html = st_app._render_room_table_html(analysis["room_summary"])
         self.assertIn("<table class='cc-table'>", table_html)
         self.assertIn("FRIDGE_01", table_html)
-        self.assertEqual(st_app._badge_color_hex("danger"), "#dc3545")
+        self.assertEqual(st_app._badge_color_hex("danger"), "#a76060")
 
     def test_project_files_cleaned_up_for_streamlit(self):
         self.assertTrue((ROOT_DIR / "USER_GUIDE.md").exists())

@@ -3,7 +3,7 @@ headless = true
 
 [theme]
 base = "light"
-primaryColor = "#2c3e50"
-backgroundColor = "#f4f6f9"
+primaryColor = "#3e657a"
+backgroundColor = "#f2f5f7"
 secondaryBackgroundColor = "#ffffff"
-textColor = "#212529"
+textColor = "#293a46"

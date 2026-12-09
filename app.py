@@ -20,7 +20,7 @@ DEFAULT_CSV_PATH = Path(__file__).resolve().parent / "data" / "cooling_logs.csv"
 USER_GUIDE_PATH = Path(__file__).resolve().parent / "USER_GUIDE.md"
 
 st.set_page_config(
-    page_title="ColdChain Integrity Monitor | CE-303",
+    page_title="ColdChain Integrity Monitor",
     page_icon="❄️",
     layout="wide",
 )
@@ -70,23 +70,27 @@ def _sync_profile_limits() -> None:
 
 
 def _inject_theme_css(dark_mode: bool) -> None:
-    """Inject Light or Dark mode CSS matching the Flatly / Darkly visual design."""
+    """Inject a restrained Light or Dark theme across the Streamlit interface."""
     if dark_mode:
-        page_bg = "#111620"
-        card_bg = "#1b2230"
-        sub_bg = "#252f42"
-        border = "#334155"
-        text = "#e9ecef"
-        muted = "#94a3b8"
-        input_bg = "#222b3c"
+        page_bg = "#151b22"
+        card_bg = "#1f2933"
+        sub_bg = "#27333d"
+        border = "#394754"
+        text = "#e5ebef"
+        muted = "#a3afb8"
+        input_bg = "#27333d"
+        accent = "#91b0c0"
+        shadow = "rgba(0,0,0,0.18)"
     else:
-        page_bg = "#f4f6f9"
+        page_bg = "#f2f5f7"
         card_bg = "#ffffff"
-        sub_bg = "#f8f9fa"
-        border = "#dee2e6"
-        text = "#212529"
-        muted = "#6c757d"
+        sub_bg = "#f7f9fa"
+        border = "#d7e0e6"
+        text = "#293a46"
+        muted = "#667782"
         input_bg = "#ffffff"
+        accent = "#3e657a"
+        shadow = "rgba(24,43,56,0.07)"
 
     st.markdown(
         f"""
@@ -106,8 +110,8 @@ def _inject_theme_css(dark_mode: bool) -> None:
         [data-testid="stVerticalBlockBorderWrapper"] {{
             background-color: {card_bg};
             border: 1px solid {border} !important;
-            border-radius: 10px !important;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+            border-radius: 8px !important;
+            box-shadow: 0 1px 4px {shadow};
         }}
         h1, h2, h3, h4, h5, p, label, span, div {{
             color: inherit;
@@ -123,9 +127,59 @@ def _inject_theme_css(dark_mode: bool) -> None:
             border-color: {border} !important;
             color: {text} !important;
         }}
-        .stButton > button, .stDownloadButton > button {{
-            border-radius: 7px;
+        [data-testid="stFileUploaderDropzone"] button {{
+            background-color: {card_bg} !important;
+            border: 1px solid {border} !important;
+            color: {text} !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] button:hover {{
+            border-color: {accent} !important;
+            color: {accent} !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] small {{
+            color: {muted} !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] span {{
+            color: {muted} !important;
+        }}
+        [data-testid="stFileUploaderDropzone"] button span {{
+            color: {text} !important;
+        }}
+        [data-testid="stSelectbox"] [role="group"],
+        [data-testid="stMultiSelect"] [role="group"],
+        [data-testid="stTextInput"] [role="group"],
+        [data-testid="stNumberInput"] [role="group"] {{
+            background-color: {input_bg} !important;
+            border-color: {border} !important;
+            color: {text} !important;
+        }}
+        [data-testid="stSelectbox"] input,
+        [data-testid="stMultiSelect"] input,
+        [data-testid="stTextInput"] input,
+        [data-testid="stNumberInput"] input {{
+            background-color: transparent !important;
+            color: {text} !important;
+        }}
+        [data-testid="stTextInput"] input::placeholder,
+        [data-testid="stMultiSelect"] input::placeholder,
+        [data-testid="stNumberInput"] input::placeholder {{
+            color: {muted} !important;
+            opacity: 1;
+        }}
+        .stButton > button, .stDownloadButton > button,
+        button[data-testid^="stBaseButton-"] {{
+            border-radius: 6px;
+            border-color: {border} !important;
+            background-color: {card_bg} !important;
+            color: {text} !important;
             font-weight: 600;
+            transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+        }}
+        .stButton > button:hover, .stDownloadButton > button:hover,
+        button[data-testid^="stBaseButton-"]:hover {{
+            border-color: {accent} !important;
+            color: {accent} !important;
+            background-color: {sub_bg} !important;
         }}
         .cc-header-banner {{
             position: relative;
@@ -134,13 +188,13 @@ def _inject_theme_css(dark_mode: bool) -> None:
             gap: 1rem;
             min-height: 104px;
             overflow: hidden;
-            background: linear-gradient(115deg, #10243d 0%, #17486a 68%, #126b70 135%);
+            background: #263f4d;
             color: #ffffff;
             padding: 1.1rem 1.35rem;
-            border: 1px solid rgba(255,255,255,0.12);
-            border-radius: 14px;
+            border: 1px solid #344f5d;
+            border-radius: 9px;
             margin-bottom: 1rem;
-            box-shadow: 0 8px 22px rgba(18, 45, 70, 0.18);
+            box-shadow: 0 2px 8px rgba(24,43,56,0.12);
         }}
         .cc-brand-mark {{
             display: grid;
@@ -149,28 +203,27 @@ def _inject_theme_css(dark_mode: bool) -> None:
             width: 48px;
             height: 48px;
             border: 1px solid rgba(255,255,255,0.2);
-            border-radius: 14px;
-            background: rgba(255,255,255,0.11);
-            color: #a4f0e2;
+            border-radius: 10px;
+            background: rgba(255,255,255,0.08);
+            color: #c1d0d5;
             font-size: 1.65rem;
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
         }}
         .cc-brand-copy {{
             min-width: 0;
         }}
         .cc-brand-kicker {{
-            color: #a4f0e2;
+            color: #c1d0d5;
             font-size: 0.66rem;
-            font-weight: 800;
-            letter-spacing: 0.16em;
+            font-weight: 700;
+            letter-spacing: 0.12em;
             text-transform: uppercase;
         }}
         .cc-brand-title {{
             margin-top: 0.14rem;
             color: #ffffff;
             font-size: clamp(1.25rem, 2vw, 1.75rem);
-            font-weight: 800;
-            letter-spacing: -0.035em;
+            font-weight: 700;
+            letter-spacing: -0.02em;
             line-height: 1.08;
         }}
         .cc-brand-subtitle {{
@@ -185,7 +238,7 @@ def _inject_theme_css(dark_mode: bool) -> None:
             width: 100%;
             min-height: 3.2rem;
             padding: 0.5rem 0.65rem;
-            border-radius: 10px;
+            border-radius: 7px;
             font-size: 0.76rem;
             line-height: 1.4;
             text-align: left;
@@ -213,7 +266,7 @@ def _inject_theme_css(dark_mode: bool) -> None:
             }}
         }}
         .cc-card-title {{
-            font-weight: 700;
+            font-weight: 650;
             font-size: 1rem;
             color: {text};
             border-bottom: 1px solid {border};
@@ -223,10 +276,11 @@ def _inject_theme_css(dark_mode: bool) -> None:
         .cc-kpi-box {{
             background-color: {card_bg};
             border: 1px solid {border};
-            border-radius: 10px;
+            border-top: 3px solid {accent};
+            border-radius: 8px;
             padding: 0.9rem 1.05rem;
             height: 100%;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+            box-shadow: 0 1px 4px {shadow};
         }}
         .cc-kpi-label {{
             font-size: 0.76rem;
@@ -237,7 +291,7 @@ def _inject_theme_css(dark_mode: bool) -> None:
         }}
         .cc-kpi-value {{
             font-size: 1.75rem;
-            font-weight: 800;
+            font-weight: 700;
             margin: 0.25rem 0;
         }}
         .cc-kpi-sub {{
@@ -247,7 +301,7 @@ def _inject_theme_css(dark_mode: bool) -> None:
         .cc-pill {{
             display: inline-block;
             padding: 0.28rem 0.65rem;
-            border-radius: 6px;
+            border-radius: 5px;
             font-size: 0.8rem;
             font-weight: 700;
             color: #ffffff;
@@ -270,7 +324,7 @@ def _inject_theme_css(dark_mode: bool) -> None:
             gap: 0.5rem;
             background-color: {sub_bg};
             border: 1px solid {border};
-            border-radius: 8px;
+            border-radius: 7px;
             padding: 0.6rem;
             text-align: center;
             margin: 0.65rem 0;
@@ -290,6 +344,9 @@ def _inject_theme_css(dark_mode: bool) -> None:
             background-color: {sub_bg};
             font-weight: 700;
         }}
+        .cc-table tbody tr:nth-child(even) {{
+            background-color: {sub_bg};
+        }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -303,16 +360,16 @@ def _show_user_guide_dialog() -> None:
 
 
 def _badge_color_hex(color_name: str) -> str:
-    """Map Bootstrap semantic color names to crisp hex values."""
+    """Map status colors to a restrained, high-contrast palette."""
     return {
-        "primary": "#0d6efd",
-        "secondary": "#6c757d",
-        "success": "#198754",
-        "danger": "#dc3545",
-        "warning": "#ffc107",
-        "info": "#0dcaf0",
-        "dark": "#343a40",
-    }.get(color_name, "#6c757d")
+        "primary": "#456a80",
+        "secondary": "#667782",
+        "success": "#63806c",
+        "danger": "#a76060",
+        "warning": "#b18b4a",
+        "info": "#5a7f8e",
+        "dark": "#3e4d58",
+    }.get(color_name, "#667782")
 
 
 def _load_active_dataset(uploaded_file: Any) -> tuple[pd.DataFrame, dict[str, Any], str]:
@@ -439,11 +496,7 @@ def main() -> None:
             <div class="cc-header-banner">
                 <div class="cc-brand-mark" aria-hidden="true">❄</div>
                 <div class="cc-brand-copy">
-                    <div class="cc-brand-kicker">Cold-chain assurance · CE-303</div>
-                    <div class="cc-brand-title">Integrity Monitor</div>
-                    <div class="cc-brand-subtitle">
-                        Storage safety <span aria-hidden="true">·</span> live weather <span aria-hidden="true">·</span> outage readiness
-                    </div>
+                    <div class="cc-brand-title">ColdChain Integrity Monitor</div>
                 </div>
             </div>
             """,
@@ -660,8 +713,12 @@ def main() -> None:
     )
 
     # Populate Header Weather Badge
-    badge_bg = "#198754" if weather.get("is_live") else "#f0ad4e"
-    badge_fg = "#ffffff" if weather.get("is_live") else "#212529"
+    badge_bg = (
+        ("#6f927c" if dark_mode else "#63806c")
+        if weather.get("is_live")
+        else ("#b39760" if dark_mode else "#b18b4a")
+    )
+    badge_fg = "#ffffff" if weather.get("is_live") else ("#1f2933" if dark_mode else "#293a46")
     header_badge_slot.markdown(
         f"<div class='cc-pill cc-header-weather' style='background:{badge_bg};color:{badge_fg};'>"
         f"<span class='cc-weather-source'>{html.escape(str(weather['source']))}</span><br>"
@@ -673,8 +730,10 @@ def main() -> None:
 
     # Populate Data Health Box
     note_html = f" <span style='opacity:0.75;font-size:0.82rem;'>{html.escape(str(weather.get('note', '')))}</span>" if weather.get("note") else ""
+    error_bg = "#402d30" if dark_mode else "#f3e9e8"
+    error_fg = "#d6b2b0" if dark_mode else "#854f4b"
     error_html = (
-        f"<div style='margin-top:0.65rem;padding:0.55rem 0.75rem;border-radius:6px;background:#f8d7da;color:#842029;font-weight:600;'>"
+        f"<div style='margin-top:0.65rem;padding:0.55rem 0.75rem;border-radius:6px;background:{error_bg};color:{error_fg};font-weight:600;'>"
         f"CSV Warning: {html.escape(str(audit['error']))}</div>"
         if audit.get("error")
         else ""
@@ -721,30 +780,31 @@ def main() -> None:
 
     # Populate 4 KPI Summary Cards
     risk_color_hex = _badge_color_hex(str(overall["risk_color"]))
-    risk_txt_col = "#212529" if overall["risk_color"] == "warning" else "#ffffff"
+    risk_txt_col = "#1f2933" if overall["risk_color"] == "warning" else "#ffffff"
+    kpi_accent = "#91b0c0" if dark_mode else "#3e657a"
     kpi_cards = [
         (
             "Overall Spoilage Risk",
             f"{overall['overall_risk_score']:.1f} / 100",
-            "#dc3545",
+            risk_color_hex,
             f"<span class='cc-pill' style='background:{risk_color_hex};color:{risk_txt_col};padding:0.15rem 0.55rem;'>{overall['risk_label']}</span>",
         ),
         (
             "Total Excursion Time",
             f"{overall['total_excursion_minutes']:.0f} min",
-            "#f0ad4e",
+            kpi_accent,
             f"Heat: {overall['heat_excursions']} pts • Freeze: {overall['freeze_excursions']} pts",
         ),
         (
             "Chamber Temperature",
             f"{overall['mean_temp_c']:.1f} °C",
-            "#0d6efd",
+            kpi_accent,
             f"Range: {overall['min_temp_c']:.1f} to {overall['max_temp_c']:.1f} °C (Limit {min_t:.1f}–{max_t:.1f})",
         ),
         (
             "Outages & Door Events",
             f"{overall['compressor_off_minutes']:.0f}m / {overall['total_door_opens']}",
-            "#0dcaf0",
+            kpi_accent,
             "Compressor OFF mins / Door events",
         ),
     ]
@@ -764,8 +824,10 @@ def main() -> None:
     base_b = f"{sim['baseline_breach_hr']:.1f} h" if sim["baseline_breach_hr"] is not None else "No breach"
     upg_b = f"{sim['upgraded_breach_hr']:.1f} h" if sim["upgraded_breach_hr"] is not None else "No breach"
     is_pass = "PASS" in sim["advice"] or "minimal" in sim["advice"]
-    advice_bg = "#d1e7dd" if is_pass else "#f8d7da"
-    advice_fg = "#0f5132" if is_pass else "#842029"
+    if dark_mode:
+        advice_bg, advice_fg = ("#2b3b32", "#bdd1c2") if is_pass else ("#402d30", "#d6b2b0")
+    else:
+        advice_bg, advice_fg = ("#e7efe9", "#3f644c") if is_pass else ("#f3e9e8", "#854f4b")
     whatif_result_slot.markdown(
         f"""
         <div class="cc-whatif-grid">
