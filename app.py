@@ -688,14 +688,6 @@ def main() -> None:
                 {note_html}
             </div>
         </div>
-        <div class="cc-pill-grid">
-            <div class="cc-pill" style="background:#343a40;">Loaded: {audit['total_rows']}</div>
-            <div class="cc-pill" style="background:#198754;">Clean: {audit['clean_rows']}</div>
-            <div class="cc-pill" style="background:#dc3545;">Regex Rejected: {audit['regex_rejected']}</div>
-            <div class="cc-pill" style="background:#ffc107;color:#212529;">Duplicates: {audit['duplicates_removed']}</div>
-            <div class="cc-pill" style="background:#0dcaf0;color:#212529;">Spikes: {audit['spikes_filtered']}</div>
-            <div class="cc-pill" style="background:#6c757d;">Repaired NaNs: {audit['missing_fixed']}</div>
-        </div>
         {error_html}
         """,
         unsafe_allow_html=True,
